@@ -17,7 +17,7 @@ namespace InteractiveToast {
     public bool waiting,unread,running,failed,pinned,muted;
   }
   public class Packet {
-    public string op,token,xml,wave,sound;
+    public string op,token,xml,wave,sound,lang;
     public bool flash,tray,blink,stopFlash;
     public int count,waiting,total,countdown;
     public Row[] items=new Row[0];
@@ -49,15 +49,15 @@ namespace InteractiveToast {
     static void Post(Action fn) {
       try {
         if(ui!=null && ui.IsHandleCreated) ui.BeginInvoke((MethodInvoker)delegate {
-          try {fn();} catch(Exception e) {Status("Windows 处理失败 · 0x"+e.HResult.ToString("X8"));}
+          try {fn();} catch(Exception e) {Status("dit:winError · 0x"+e.HResult.ToString("X8"));}
         });
       } catch(InvalidOperationException) {}
     }
-    static NotificationData Progress(int remaining,int total) {
+    static NotificationData Progress(int remaining,int total,string lang) {
       var data=new NotificationData();
       data.SequenceNumber=(uint)(1+total-remaining);
       data.Values["remaining"]=((double)remaining/total).ToString("0.####",CultureInfo.InvariantCulture);
-      data.Values["seconds"]=remaining+" 秒";
+      data.Values["seconds"]=remaining+(lang=="en"?" s":" 秒");
       return data;
     }
     static void CancelTimer(string token) {
@@ -67,7 +67,7 @@ namespace InteractiveToast {
       t.Stop();
       t.Dispose();
     }
-    static void Countdown(string token,int seconds) {
+    static void Countdown(string token,int seconds,string lang) {
       CancelTimer(token);
       var clock=Stopwatch.StartNew();
       var timer=new System.Windows.Forms.Timer{ Interval=1000 };
@@ -78,7 +78,7 @@ namespace InteractiveToast {
           if(left<=0) {
             CancelTimer(token);
             ToastNotificationManager.History.Remove(token,Group,Identity.Id);
-          } else if(notifier.Update(Progress(left,seconds),token,Group)!=NotificationUpdateResult.Succeeded) {
+          } else if(notifier.Update(Progress(left,seconds,lang),token,Group)!=NotificationUpdateResult.Succeeded) {
             CancelTimer(token);
           }
         } catch(Exception) {CancelTimer(token);}
@@ -92,7 +92,7 @@ namespace InteractiveToast {
       toast.Tag=data.token;
       toast.Group=Group;
       toast.ExpirationTime=DateTimeOffset.Now.AddSeconds(data.countdown>0?data.countdown:86400);
-      if(data.countdown>0)toast.Data=Progress(data.countdown,data.countdown);
+      if(data.countdown>0)toast.Data=Progress(data.countdown,data.countdown,data.lang);
       return toast;
     }
     static void StopSound() {
@@ -126,13 +126,13 @@ namespace InteractiveToast {
       if(data.op!="show")return;
       if(!String.IsNullOrEmpty(data.wave))buffers[data.sound]=Convert.FromBase64String(data.wave);
       if(!CanNotify()) {
-        Status("请在 Windows 通知设置中启用 DSH Interactive Toast");
+        Status("dit:enableWin");
         return;
       }
       var toast=Parse(data);
-      toast.Failed+=(sender,failure)=>Status("Windows 未显示通知 · 0x"+failure.ErrorCode.HResult.ToString("X8"));
+      toast.Failed+=(sender,failure)=>Status("dit:displayError · 0x"+failure.ErrorCode.HResult.ToString("X8"));
       notifier.Show(toast);
-      if(data.countdown>0)Countdown(data.token,data.countdown);
+      if(data.countdown>0)Countdown(data.token,data.countdown,data.lang);
       if(data.flash) shell.Flash(true);
       byte[] pcm;
       if(data.sound!=null && buffers.TryGetValue(data.sound,out pcm)) {
@@ -150,7 +150,7 @@ namespace InteractiveToast {
           var msg=reader.Deserialize<Packet>(line);
           if(msg!=null) Post(()=>Dispatch(msg));
         }
-      } catch(Exception e) {Status("输入连接中断 · 0x"+e.HResult.ToString("X8"));}
+      } catch(Exception e) {Status("dit:pipeClosed · 0x"+e.HResult.ToString("X8"));}
       finally { Post(()=>Application.ExitThread()); }
     }
     // This path creates in-memory WinRT objects without displaying anything or registering an identity.
@@ -190,7 +190,7 @@ namespace InteractiveToast {
         }
         bool created;
         using(var singleton=new Mutex(true,@"Local\DSH.InteractiveToast.47EF39E9",out created)) {
-          if(!created){Status("已有运行中的 DSH Interactive Toast");return 4;}
+          if(!created){Status("dit:another");return 4;}
           if(args.Length==1 && args[0]=="--cleanup"){Identity.Cleanup();return 0;}
           if(args.Length!=2 || args[0]!="--host")return 2;
           Application.EnableVisualStyles();
@@ -201,7 +201,7 @@ namespace InteractiveToast {
             GC.KeepAlive(ui.Handle);
             identity.Register();
             notifier=ToastNotificationManager.CreateToastNotifier(Identity.Id);
-            Status(CanNotify()?"Windows 通知已就绪":"Windows 通知已关闭");
+            Status(CanNotify()?"dit:ready":"dit:disabled");
             new Thread(Read){IsBackground=true}.Start();
             Application.Run();
             foreach(var id in new List<string>(timers.Keys)) CancelTimer(id);
@@ -210,7 +210,7 @@ namespace InteractiveToast {
           }
         }
         return 0;
-      } catch(Exception e) {Status("Windows 通知异常 · 0x"+e.HResult.ToString("X8"));return 1;}
+      } catch(Exception e) {Status("dit:winException · 0x"+e.HResult.ToString("X8"));return 1;}
     }
   }
 }

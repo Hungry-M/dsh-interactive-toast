@@ -24,11 +24,15 @@ const samples = [
     countdown: 12,
   },
   completion('长文本', 'completed', '👨‍👩‍👧‍👧 & <测试>'.repeat(350), cfg),
+  requestCard('会话', { kind: 'question', text: '不可预览', direct: false }, cfg),
+  requestCard('Chat', { kind: 'question', text: 'Review in DSH', direct: false }, cfg, 'en'),
+  { ...completion('Done', 'completed', 'Sample', cfg, 'en'), countdown: 9 },
 ]
 const packets = samples.map((s, i) => {
   const token = String(i).padStart(16, '0')
   return {
     token,
+    lang: s.lang,
     countdown: s.countdown,
     xml: toast({ ...s, token, sound: i === 1 ? 'system' : 'complete' }),
     wave: mix(dir, i % 2 ? 'attention' : 'complete', 65),
@@ -55,6 +59,13 @@ assert.match(reports[0].xml, /input id="draft"/)
 assert.match(reports[2].xml, /允许一次/)
 assert.equal(reports[5].progress, '12 秒')
 assert.match(reports[6].xml, /…<\/text>/)
-assert.match(reports[6].xml, /开始下一轮/)
+assert.match(reports[6].xml, /回复DeepSeek/)
+assert.match(reports[7].xml, /你的助手想问你一个问题/)
+assert.match(reports[7].xml, /content="关闭"/)
+assert.match(reports[8].xml, /content="Close"/)
+assert.match(reports[8].xml, /arguments="dismiss"/)
+assert.doesNotMatch(reports[8].xml, /<input/)
+assert.match(reports[9].xml, /Reply to DeepSeek/)
+assert.equal(reports[9].progress, '9 s')
 assert.match(reports[4].xml, /提交答案/)
 console.log('Windows · notification settings, ' + reports.length + ' toast objects + PCM buffers OK')

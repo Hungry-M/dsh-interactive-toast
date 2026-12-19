@@ -52,6 +52,31 @@ namespace InteractiveToast {
 
   sealed class Identity : IDisposable {
     public const string Id="Dsh.InteractiveToast.Desktop";
+    public const string DisplayName="DeepSeek Harness";
+    // Use only the installed desktop host's assets. None are shipped in the bundle.
+    static readonly string Resources=FindResources();
+    public static string IconFile { get { return Asset("tray.ico"); } }
+    static string Asset(string name) {
+      if(Resources==null) return null;
+      var path=Path.Combine(Resources,name);
+      return File.Exists(path)?path:null;
+    }
+    static string FindResources() {
+      int session;
+      using(var self=System.Diagnostics.Process.GetCurrentProcess())session=self.SessionId;
+      string found=null;
+      foreach(var p in System.Diagnostics.Process.GetProcessesByName("DeepSeek Harness")) using(p) {
+        if(found!=null) continue;
+        try {
+          if(p.SessionId!=session)continue;
+          var exe=p.MainModule.FileName;
+          if(!String.Equals(Path.GetFileName(exe),"DeepSeek Harness.exe",StringComparison.OrdinalIgnoreCase))continue;
+          var dir=Path.Combine(Path.GetDirectoryName(exe),"resources");
+          if(File.Exists(Path.Combine(dir,"app.asar")) && File.Exists(Path.Combine(dir,"icon.png"))) found=dir;
+        } catch(InvalidOperationException) {} catch(System.ComponentModel.Win32Exception) {}
+      }
+      return found;
+    }
     static readonly Guid Cls=typeof(Activation).GUID;
     static readonly string RegApp=@"Software\Classes\AppUserModelId\"+Id;
     static readonly string RegCom=@"Software\Classes\CLSID\"+Cls.ToString("B");
@@ -72,7 +97,8 @@ namespace InteractiveToast {
         var link=(IShellLinkW)obj;
         link.SetPath(Exe);
         link.SetArguments("--open");
-        link.SetDescription("DSH Interactive Toast");
+        link.SetDescription(DisplayName);
+        if(IconFile!=null) link.SetIconLocation(IconFile,0);
         var store=(IPropertyStore)obj;
         Put(store,5,31,Marshal.StringToCoTaskMemUni(Id));
         var mem=Marshal.AllocCoTaskMem(16);
@@ -99,11 +125,19 @@ namespace InteractiveToast {
       }
       using(var app=Registry.CurrentUser.CreateSubKey(RegApp)) {
         app.SetValue(Marker,Exe);
-        app.SetValue("DisplayName","DSH Interactive Toast");
+        app.SetValue("DisplayName",DisplayName);
+        var icon=Asset("icon.png");
+        if(icon!=null) {
+          app.SetValue("IconUri",icon);
+          app.SetValue("IconBackgroundColor","00000000");
+        } else {
+          app.DeleteValue("IconUri",false);
+          app.DeleteValue("IconBackgroundColor",false);
+        }
         app.SetValue("CustomActivator",Cls.ToString("B"));
         app.SetValue("ShowInSettings",1,RegistryValueKind.DWord);
       }
-      if(!File.Exists(Link)) CreateLink();
+      CreateLink();
     }
     public static void Cleanup() {
       if(Owned(RegApp)) {
@@ -117,7 +151,7 @@ namespace InteractiveToast {
     }
     public void Dispose() {
       if(cookie>=0) service.UnregisterTypeForComClients(cookie);
-      try { Cleanup(); } catch(Exception e) {Bridge.Status("通知身份清理失败 · 0x"+e.HResult.ToString("X8"));}
+      try { Cleanup(); } catch(Exception e) {Bridge.Status("dit:unregisterError · 0x"+e.HResult.ToString("X8"));}
     }
   }
 }

@@ -8,6 +8,7 @@ window.__ModuleLoader__.load({
     const inject = [
       'shortcuts',
       'connection',
+      'locale',
       'sessions',
       'slots',
       'workspaces',
@@ -18,11 +19,17 @@ window.__ModuleLoader__.load({
       'remote.session',
     ]
     const uid = () => crypto.randomUUID()
-    function present(p, key) {
+    function present(p, key, lang = 'zh') {
+      const en = lang === 'en'
+      const local = (value) =>
+        typeof value === 'string'
+          ? value
+          : en
+            ? value?.en || value?.['en-US'] || value?.zh || value?.['zh-CN']
+            : value?.['zh-CN'] || value?.zh || value?.en
       if (!p) return null
       if (p.kind === 'approval') {
-        const reason =
-          p.displayReason?.['zh-CN'] || p.displayReason?.zh || p.displayReason?.en || p.reason
+        const reason = local(p.displayReason) || p.reason
         const text = [p.toolName, reason].filter(Boolean).join(' · ')
         return {
           key,
@@ -37,8 +44,8 @@ window.__ModuleLoader__.load({
         labels = (q.options || []).map((o) => o.label)
       const display = q.intent?.display
       let text =
-        (qs.length > 1 ? '共 ' + qs.length + ' 题 · ' : '') +
-        (display?.question?.['zh-CN'] || display?.question?.zh || q.question || q.header || '请查看会话')
+        (qs.length > 1 ? (en ? qs.length + ' questions · ' : '共 ' + qs.length + ' 题 · ') : '') +
+        (local(display?.question) || q.question || q.header || (en ? 'Open the chat' : '请查看会话'))
       const kind =
         q.intent?.kind === 'approval'
           ? 'approval'
@@ -46,8 +53,7 @@ window.__ModuleLoader__.load({
             ? 'plan-review'
             : 'question'
       if (kind === 'approval') {
-        const scope =
-          display?.detail?.['zh-CN'] || display?.detail?.zh || q.detail || display?.detail?.en
+        const scope = local(display?.detail) || q.detail
         text = [q.intent.subject?.name, text, scope].filter(Boolean).join(' · ')
         const { approve, reject } = q.intent
         // Remembered variants are intentionally never selected.
@@ -69,7 +75,9 @@ window.__ModuleLoader__.load({
         text +=
           ' · ' +
           q.options
-            .map((o) => (o.description ? o.label + '（' + o.description + '）' : o.label))
+            .map((o) =>
+              o.description ? o.label + (en ? ' (' : '（') + o.description + (en ? ')' : '）') : o.label,
+            )
             .join(' / ')
       }
       const direct =
@@ -88,7 +96,7 @@ window.__ModuleLoader__.load({
       if (!msg.id) return
       const id = msg.id,
         row = ctx.sessions.list.getSnapshot().byId[id]
-      if (!row) throw Error('找不到原会话')
+      if (!row) throw Error('dit:lost')
       const open = () => ctx.uiWorkspace.openSession(id)
       const state = ctx.uiSession.sessionStatus.getSnapshot().get(id)
       const p = state?.pendingInteraction
@@ -104,11 +112,17 @@ window.__ModuleLoader__.load({
         })
         if (!result.ok) {
           open()
-          throw Error('未能发送通知回复，请在原会话重试')
+          throw Error('dit:sendError')
         }
         return
       }
-      if (!p || !keys.has(p) || keys.get(p) !== msg.key || !present(p, msg.key)?.direct) return open()
+      if (
+        !p ||
+        !keys.has(p) ||
+        keys.get(p) !== msg.key ||
+        !present(p, msg.key, currentLanguage(ctx))?.direct
+      )
+        return open()
       if (
         p.kind === 'approval' &&
         (msg.action === 'allow' || msg.action === 'deny') &&
@@ -133,10 +147,10 @@ window.__ModuleLoader__.load({
 
     // Import once. The bridge only receives short PCM, never a caller-supplied path or codec.
     async function wave(file) {
-      if (!file || file.size > 6 * 1024 * 1024) throw Error('选择小于 6 MB 的音频')
+      if (!file || file.size > 6 * 1024 * 1024) throw Error('dit:tooLarge')
       const reader = new OfflineAudioContext(2, 1, 48000)
       const audio = await reader.decodeAudioData(await file.arrayBuffer())
-      if (audio.duration > 3.002 || !audio.length) throw Error('提示音需在 3 秒以内')
+      if (audio.duration > 3.002 || !audio.length) throw Error('dit:tooLong')
       const count = Math.min(audio.length, 144000)
       const b = new ArrayBuffer(44 + 4 * count),
         d = new DataView(b)
@@ -173,14 +187,203 @@ window.__ModuleLoader__.load({
       return btoa(result)
     }
 
+    // DSH decides the active locale, including the operating system default.
+    const namespace = 'dsh-interactive-toast'
+    const translations = {
+      connecting: ['正在连接', 'Connecting'],
+      untitled: ['未命名会话', 'Untitled chat'],
+      toggleCenter: ['打开或关闭活动中心', 'Toggle activity center'],
+      settings: ['桌面通知', 'Desktop notifications'],
+      center: ['活动中心', 'Activity center'],
+      centerCount: ['活动中心，{count} 个会话需要查看', 'Activity center, chats to review: {count}'],
+      activity: ['全部动态', 'All activity'],
+      pending: ['等你处理', 'Needs input'],
+      running: ['运行中', 'Running'],
+      unread: ['未读', 'Unread'],
+      pinned: ['置顶', 'Pinned'],
+      recent: ['最近', 'Recent'],
+      close: ['关闭', 'Close'],
+      approvals: ['等待授权', 'Approval requests'],
+      plans: ['计划待审阅', 'Plan review'],
+      answers: ['等待回答', 'Waiting for an answer'],
+      inProgress: ['正在运行', 'In progress'],
+      failed: ['运行出错', 'Failed'],
+      newReply: ['有新回复', 'New reply'],
+      read: ['已读', 'Read'],
+      unmute: ['恢复提醒', 'Unmute'],
+      mute: ['静音', 'Mute'],
+      empty: ['这里暂时没有会话', 'No chats to show'],
+      markRead: ['全部标为已读', 'Mark all as read'],
+      import: ['导入', 'Import'],
+      turn: ['轮次完成', 'Turn complete'],
+      body: ['通知正文', 'Notification text'],
+      flash: ['任务栏闪烁', 'Flash taskbar'],
+      completion: ['完成提示音', 'Completion sound'],
+      unified: ['统一提示音', 'Shared sound'],
+      attention: ['待操作提示音', 'Attention sound'],
+      length: ['预览字符上限', 'Preview length'],
+      delay: ['最短耗时', 'Minimum duration'],
+      clear: ['自动清除', 'Clear automatically'],
+      start: ['开始时间', 'Start time'],
+      end: ['结束时间', 'End time'],
+      falling: ['落音 · 两声', 'Falling · 2 notes'],
+      rising: ['呼唤 · 三声', 'Rising · 3 notes'],
+      system: ['Windows 默认', 'Windows default'],
+      custom: ['自定义', 'Custom'],
+      silent: ['无声', 'Silent'],
+      test: ['测试通知', 'Test notification'],
+      editTip: [
+        '按 {shortcut}，搜索“活动中心”即可改键',
+        'Press {shortcut} and search for “Activity center” to change it',
+      ],
+      editMenu: [
+        '在通用设置的“编辑快捷键”中搜索“活动中心”',
+        'Open keyboard shortcuts in General and search for “Activity center”',
+      ],
+      timing: ['提醒时机', 'When to notify'],
+      turnNote: ['收到最后一条回复时显示通知', 'Notify me when the final reply arrives'],
+      background: ['仅窗口在后台', 'In background'],
+      other: ['当前会话以外', 'Other chats'],
+      always: ['始终', 'Always'],
+      never: ['从不', 'Never'],
+      approvalsNote: [
+        '工具或权限审查需要你确认时提醒',
+        'Notify me when a tool or a permission review needs a decision',
+      ],
+      questions: ['提问与计划审阅', 'Questions and plan reviews'],
+      questionsNote: ['正在查看对应会话时不提醒', 'Skip the chat I am viewing'],
+      banner: ['系统横幅', 'Windows banners'],
+      naturalNote: ['按 Windows 横幅的可用宽度和行数显示', 'Let Windows fit the preview to the banner'],
+      lockScreen: ['通知可能出现在锁屏上', 'Notifications may appear on the lock screen'],
+      natural: ['由 Windows 排版', 'Fit to banner'],
+      excerpt: ['限制预览字数', 'Limit length'],
+      titleOnly: ['仅标题', 'Title only'],
+      lengthNote: ['40 到 360 个字符', '40 to 360 characters'],
+      context: ['显示工作目录名和耗时', 'Show the folder name and duration'],
+      contextNote: ['仅显示最后一级文件夹名', 'Show only the final folder name'],
+      reply: ['完成后允许直接回复', 'Reply from completion notifications'],
+      replyNote: ['向原会话发送新消息，开始下一轮', 'Start a new turn in the original chat'],
+      interactive: ['允许在通知中回答或审批', 'Answer or approve from notifications'],
+      interactiveNote: [
+        '单选、填空或本次授权。多题、计划和长期授权回到会话处理。',
+        'Answer a short question or decide once. Open the chat for multiple questions, plans or lasting permissions.',
+      ],
+      seconds: ['自动清除（秒）', 'Clear after (seconds)'],
+      clearNote: [
+        '设为 0 时保留完成通知。待操作提醒不计时。',
+        'Use 0 to keep completion notices. Pending requests have no countdown.',
+      ],
+      sound: ['声音', 'Sounds'],
+      split: ['区分完成与等待操作', 'Use separate sounds'],
+      splitNote: [
+        '授权、提问和计划审阅使用待操作提示音',
+        'Play the attention sound for approvals, questions and plans',
+      ],
+      volume: ['音量', 'Volume'],
+      systemVolume: ['Windows 默认音效跟随系统音量', 'The Windows default uses the system volume'],
+      quiet: ['定时静音', 'Quiet hours'],
+      quietNote: ['仍显示横幅，测试通知可试听', 'Banners still appear. Sound previews still play.'],
+      hours: ['静音时段', 'Quiet period'],
+      localTime: ['使用本地时间，可跨午夜', 'Local time, including overnight'],
+      taskbar: ['任务栏与活动中心', 'Taskbar and activity center'],
+      unbound: ['暂无快捷键', 'No shortcut'],
+      badge: ['任务栏数字角标', 'Taskbar badge'],
+      badgeNote: ['每个未读或待处理会话计一次', 'Count each unread or pending chat once'],
+      waiting: ['只在待操作时', 'Needs input'],
+      all: ['所有横幅', 'All banners'],
+      tray: ['显示独立托盘图标', 'Show a tray icon'],
+      trayNote: ['左键打开活动中心，右键切换会话', 'Click for activity. Right-click to switch chats.'],
+      blink: ['有未读或待操作时闪动托盘图标', 'Blink for unread or pending chats'],
+      more: ['其他提醒偏好', 'More preferences'],
+      failures: ['失败、受阻或达到输出上限', 'Errors, blocked turns or output limits'],
+      cancelled: ['手动停止', 'Manual stops'],
+      grouped: ['连续目标只提醒最后一轮', 'Notify only on the last turn of a continuing goal'],
+      minSeconds: ['最短耗时（秒）', 'Minimum duration (seconds)'],
+      delayNote: [
+        '0 表示每轮提醒，仅用于正常完成的回复',
+        'Use 0 for every completed turn. Applies only to successful replies.',
+      ],
+      current: ['当前会话', 'Current chat'],
+      muted: ['已静音', 'Muted'],
+      enabled: ['正常提醒', 'Notifications on'],
+      mutedChats: ['静音会话', 'Muted chats'],
+      mutedCount: ['{count} 个', '{count} muted'],
+      restore: ['全部恢复', 'Unmute all'],
+      saved: ['更改自动保存', 'Changes are saved automatically'],
+      lost: ['找不到原会话', 'Original chat not found'],
+      sendError: [
+        '未能发送通知回复，请在原会话重试',
+        'Could not send the reply. Try again in the original chat.',
+      ],
+      tooLarge: ['选择小于 6 MB 的音频', 'Select an audio file under 6 MB'],
+      tooLong: ['提示音需在 3 秒以内', 'Choose a sound up to 3 seconds long'],
+      disconnected: ['连接中断', 'Disconnected'],
+      waitingClient: ['等待 DSH 窗口连接', 'Waiting for DSH to connect'],
+      limit: ['窗口数超出限制', 'Too many windows'],
+      ownerOnly: ['仅允许本机所有者页面', "Only the local owner's window can use this feature"],
+      unknownOp: ['不支持的操作', 'Unsupported action'],
+      noAccess: [
+        '通知操作失败，请检查本机文件访问权限',
+        'Notification failed. Check local file access.',
+      ],
+      eventError: ['接收会话事件失败', 'Could not process a chat event'],
+      invalidClient: ['无效页面', 'Invalid client'],
+      invalidWave: [
+        '请使用最长 3 秒的 48 kHz、16 位双声道 PCM WAV',
+        'Use 48 kHz, 16-bit stereo PCM WAV up to 3 seconds long',
+      ],
+      audioSize: ['音频格式或大小不符', 'Unsupported audio format or size'],
+      audioMissing: ['找不到所选提示音', 'Selected sound not found'],
+      starting: ['正在准备 Windows 通知', 'Preparing Windows notifications'],
+      startError: [
+        '通知辅助程序启动失败，请检查 .NET Framework 和 Windows 组件',
+        'Could not start the helper. Check .NET Framework and Windows components.',
+      ],
+      audioError: [
+        '音效读取失败，已保留文字通知',
+        'Sound unavailable. Text notifications are still on.',
+      ],
+      helperExit: ['通知进程已退出', 'Notification helper exited'],
+      invalidResponse: ['通知进程返回了无法识别的消息', 'Unexpected response from notification helper'],
+      winError: ['Windows 处理失败', 'Windows could not process the notification'],
+      enableWin: [
+        '请在 Windows 通知设置中启用 DeepSeek Harness',
+        'Enable DeepSeek Harness in Windows notification settings',
+      ],
+      displayError: ['Windows 未显示通知', 'Windows could not display the notification'],
+      pipeClosed: ['输入连接中断', 'Input connection closed'],
+      another: ['已有运行中的 DSH Interactive Toast', 'DSH Interactive Toast is already running'],
+      ready: ['Windows 通知已就绪', 'Windows notifications are ready'],
+      disabled: ['Windows 通知已关闭', 'Windows notifications are off'],
+      winException: ['Windows 通知异常', 'Windows notification error'],
+      overlayError: ['任务栏角标不可用', 'Taskbar badge unavailable'],
+      unregisterError: ['通知身份清理失败', 'Could not remove the notification registration'],
+    }
+    const dictionary = (i) =>
+      Object.fromEntries(Object.entries(translations).map(([key, text]) => [key, text[i]]))
+    const currentLanguage = (ctx) => (/^zh(?:-|$)/i.test(ctx.locale.getSnapshot().active) ? 'zh' : 'en')
     function apply(ctx) {
       if (typeof navigator !== 'undefined' && !/^Win/i.test(navigator.platform || '')) return
+      ctx.effect(() => ctx.locale.register(namespace, { zh: dictionary(0), en: dictionary(1) }))
+      const t = ctx.locale.bind(namespace)
+      function describe(message) {
+        return String(message || '').replace(/^dit:([A-Za-z]+)\b/, (full, key) =>
+          Object.hasOwn(translations, key) ? t(key) : full,
+        )
+      }
       const client = uid(),
         keys = new WeakMap(),
         abort = new AbortController(),
         listeners = new Set()
       const table = ctx.uiSession.sessionStatus
-      let state = { rows: [], active: '', opened: false, config: null, status: '正在连接', error: '' }
+      let state = {
+        rows: [],
+        active: '',
+        opened: false,
+        config: null,
+        status: 'dit:connecting',
+        error: '',
+      }
       const subscribe = (fn) => {
         listeners.add(fn)
         return () => listeners.delete(fn)
@@ -203,7 +406,7 @@ window.__ModuleLoader__.load({
           { ...body, client },
           abort.signal,
         )
-        if (!res.ok) throw Error(res.error?.message || '连接中断')
+        if (!res.ok) throw Error(res.error?.message || 'dit:disconnected')
         return res.value
       }
       let syncing = false,
@@ -242,13 +445,13 @@ window.__ModuleLoader__.load({
             if (pending && !keys.has(pending)) keys.set(pending, uid())
             rows.push({
               id,
-              title: row.displayTitle || row.title || '未命名会话',
+              title: row.displayTitle || row.title || t('untitled'),
               updated: row.updatedAt,
               folder: row.cwd?.split(/[\\/]/).filter(Boolean).pop(),
               running: data?.running ?? row.running,
               failed: data?.completionFailed,
               unread: data?.completionUnread,
-              pending: present(pending, pending ? keys.get(pending) : null),
+              pending: present(pending, pending ? keys.get(pending) : null, currentLanguage(ctx)),
               pinned: pinned.has(id),
             })
           }
@@ -259,7 +462,7 @@ window.__ModuleLoader__.load({
           )
           update({ rows: report, active })
           const rev = changes
-          const prefs = await rpc('sync', { active, focused, rows: report })
+          const prefs = await rpc('sync', { active, focused, rows: report, lang: currentLanguage(ctx) })
           if (rev === changes) update(prefs)
           bindShortcut(prefs.config?.shortcut !== false)
         } catch (e) {
@@ -319,8 +522,8 @@ window.__ModuleLoader__.load({
         const chord = { code: 'KeyU', modifiers: ['control', 'alt'] }
         const command = {
           id: commandId,
-          label: () => '打开或关闭活动中心',
-          aliases: ['Activity', 'Interactive Toast', '桌面通知'],
+          label: () => t('toggleCenter'),
+          aliases: ['Activity', 'Interactive Toast', 'Desktop notifications', '桌面通知'],
           defaults: enabled ? { 'desktop:windows': chord, 'web:windows': chord } : {},
           regions: ['page', 'editable', 'terminal'],
           modals: ['interactive-toast-activity', 'settings'],
@@ -361,11 +564,21 @@ window.__ModuleLoader__.load({
       }
       mount('conversation.session.header.utilities', { id: 'interactive-toast-bell', order: 25 }, Bell)
       mount('shell.overlay', { id: 'interactive-toast-activity' }, Activity)
-      mount('settings.section', { id: 'interactive-toast', label: () => '桌面通知', order: 87 }, Preferences)
+      mount(
+        'settings.section',
+        { id: 'interactive-toast', label: () => t('settings'), order: 87 },
+        Preferences,
+      )
       mount('settings.section.icon', { id: 'interactive-toast' }, BellIcon)
       ctx.effect(() => {
         const remove = [ctx.sessions.list, ctx.workspaces.list, table].map((store) =>
           store.subscribe(schedule),
+        )
+        remove.push(
+          ctx.locale.subscribe(() => {
+            update({})
+            schedule()
+          }),
         )
         window.addEventListener('focus', schedule)
         window.addEventListener('blur', schedule)
@@ -414,9 +627,9 @@ window.__ModuleLoader__.load({
             onClick: toggle,
             variant: 'ghost',
             size: 'sm',
-            title: ['活动中心', binding?.keys.join(' ')].filter(Boolean).join('  '),
+            title: [t('center'), binding?.keys.join(' ')].filter(Boolean).join('  '),
             'aria-keyshortcuts': binding?.aria,
-            'aria-label': '活动中心，' + count + ' 个会话需要查看',
+            'aria-label': t('centerCount', { count }),
             style: { padding: '0 6px' },
           },
           h(BellIcon),
@@ -449,19 +662,19 @@ window.__ModuleLoader__.load({
         const anyUnread = data.rows.some((r) => r.unread)
         const close = () => update({ opened: false })
         const tabs = [
-          ['activity', '全部动态'],
-          ['pending', '等你处理'],
-          ['running', '运行中'],
-          ['unread', '未读'],
-          ['pinned', '置顶'],
-          ['recent', '最近'],
+          ['activity', t('activity')],
+          ['pending', t('pending')],
+          ['running', t('running')],
+          ['unread', t('unread')],
+          ['pinned', t('pinned')],
+          ['recent', t('recent')],
         ]
         return h(
           UI.Modal,
           {
             open: true,
-            title: '活动中心',
-            closeLabel: '关闭',
+            title: t('center'),
+            closeLabel: t('close'),
             className: 'dit-dialog',
             shortcutModal: 'interactive-toast-activity',
             onClose: close,
@@ -487,7 +700,7 @@ window.__ModuleLoader__.load({
                 ),
               ),
             ),
-            data.error ? h('p', { role: 'alert' }, data.error) : null,
+            data.error ? h('p', { role: 'alert' }, describe(data.error)) : null,
             h(
               'div',
               { className: 'dit-rows' },
@@ -495,18 +708,18 @@ window.__ModuleLoader__.load({
                 ? rows.map((row) => {
                     const text =
                       row.pending?.kind === 'approval'
-                        ? '等待授权'
+                        ? t('approvals')
                         : row.pending?.kind === 'plan-review'
-                          ? '计划待审阅'
+                          ? t('plans')
                           : row.pending
-                            ? '等待回答'
+                            ? t('answers')
                             : row.running
-                              ? '正在运行'
+                              ? t('inProgress')
                               : row.failed
-                                ? '运行出错'
+                                ? t('failed')
                                 : row.unread
-                                  ? '有新回复'
-                                  : '已读'
+                                  ? t('newReply')
+                                  : t('read')
                     const muted = data.config?.muted.includes(row.id)
                     return h(
                       'div',
@@ -536,15 +749,17 @@ window.__ModuleLoader__.load({
                         }),
                         h('span', null, row.title, h('small', null, text)),
                       ),
-                      data.config ? button(muted ? '恢复提醒' : '静音', () => mute(row.id), true) : null,
+                      data.config
+                        ? button(muted ? t('unmute') : t('mute'), () => mute(row.id), true)
+                        : null,
                     )
                   })
-                : h('p', { className: 'dit-empty' }, '这里暂时没有会话'),
+                : h('p', { className: 'dit-empty' }, t('empty')),
             ),
             h(
               'div',
               { className: 'dit-footer' },
-              h('small', null, data.status),
+              h('small', null, describe(data.status)),
               h(
                 UI.Button,
                 {
@@ -556,7 +771,7 @@ window.__ModuleLoader__.load({
                       data.rows.filter((r) => r.unread).map((r) => table.mark(r.id, false)),
                     ).catch(warn),
                 },
-                '全部标为已读',
+                t('markRead'),
               ),
             ),
           ),
@@ -624,7 +839,7 @@ window.__ModuleLoader__.load({
         return h(
           R.Fragment,
           null,
-          button('导入', () => input.current?.click()),
+          button(t('import'), () => input.current?.click()),
           h('input', {
             ref: input,
             type: 'file',
@@ -646,18 +861,18 @@ window.__ModuleLoader__.load({
       }
       function Preferences() {
         const { config: c, status, error, active, binding, shortcutHelp } = useData()
-        if (!c) return h('p', null, error || status)
+        if (!c) return h('p', null, describe(error || status))
         const labels = {
-          mode: '轮次完成',
-          body: '通知正文',
-          flash: '任务栏闪烁',
-          complete: c.split ? '完成提示音' : '统一提示音',
-          attention: '待操作提示音',
-          length: '预览字符上限',
-          delay: '最短耗时',
-          countdown: '自动清除',
-          start: '开始时间',
-          end: '结束时间',
+          mode: t('turn'),
+          body: t('body'),
+          flash: t('flash'),
+          complete: c.split ? t('completion') : t('unified'),
+          attention: t('attention'),
+          length: t('length'),
+          delay: t('delay'),
+          countdown: t('clear'),
+          start: t('start'),
+          end: t('end'),
         }
         const select = (key, options) =>
           h(Picker, { label: labels[key], options, value: c[key], onChange: (v) => save({ [key]: v }) })
@@ -693,14 +908,14 @@ window.__ModuleLoader__.load({
               'div',
               { className: 'dit-controls' },
               select(key, {
-                complete: '落音 · 两声',
-                attention: '呼唤 · 三声',
-                system: 'Windows 默认',
-                custom: '自定义',
-                silent: '无声',
+                complete: t('falling'),
+                attention: t('rising'),
+                system: t('system'),
+                custom: t('custom'),
+                silent: t('silent'),
               }),
               c[key] === 'custom' ? h(ImportSound, { slot: key }) : null,
-              button('测试通知', async () => {
+              button(t('test'), async () => {
                 try {
                   await writes
                   await rpc('preview', { waiting: key === 'attention' })
@@ -711,78 +926,69 @@ window.__ModuleLoader__.load({
             ),
           )
         const help = shortcutHelp?.keys.length
-          ? '按 ' + shortcutHelp.keys.join(' ') + ' 搜索“活动中心”即可改键'
-          : '在通用设置的“编辑快捷键”中搜索“活动中心”'
+          ? t('editTip', { shortcut: shortcutHelp.keys.join(' ') })
+          : t('editMenu')
         return h(
           'div',
           { className: 'dit dit-settings' },
           style(),
-          h('header', { className: 'dit-head' }, h('h2', null, '桌面通知'), button('活动中心', toggle)),
-          error ? h('div', { role: 'alert' }, error) : null,
+          h(
+            'header',
+            { className: 'dit-head' },
+            h('h2', null, t('settings')),
+            button(t('center'), toggle),
+          ),
+          error ? h('div', { role: 'alert' }, describe(error)) : null,
           group(
-            '提醒时机',
+            t('timing'),
             line(
-              '轮次完成',
-              '收到最后一条回复时显示通知',
+              t('turn'),
+              t('turnNote'),
               select('mode', {
-                background: '仅窗口在后台',
-                other: '当前会话以外',
-                always: '始终',
-                off: '从不',
+                background: t('background'),
+                other: t('other'),
+                always: t('always'),
+                off: t('never'),
               }),
             ),
-            check('permissions', '等待授权', '工具或权限审查需要你确认时提醒'),
-            check('questions', '提问与计划审阅', '正在查看对应会话时不提醒'),
+            check('permissions', t('approvals'), t('approvalsNote')),
+            check('questions', t('questions'), t('questionsNote')),
           ),
           group(
-            '系统横幅',
+            t('banner'),
             line(
-              '通知正文',
-              c.body === 'natural' ? '按 Windows 横幅的可用宽度和行数显示' : '通知可能出现在锁屏上',
-              select('body', { natural: '由 Windows 排版', excerpt: '限制预览字数', title: '仅标题' }),
+              t('body'),
+              c.body === 'natural' ? t('naturalNote') : t('lockScreen'),
+              select('body', { natural: t('natural'), excerpt: t('excerpt'), title: t('titleOnly') }),
             ),
-            c.body === 'excerpt'
-              ? line('预览字符上限', '40 到 360 个字符', integer('length', 40, 360))
-              : null,
-            c.body !== 'title'
-              ? check('context', '显示工作目录名和耗时', '仅显示最后一级文件夹名')
-              : null,
-            check('reply', '完成后允许直接回复', '向原会话发送新消息，开始下一轮'),
-            c.body !== 'title'
-              ? check(
-                  'interactive',
-                  '允许在通知中回答或审批',
-                  '单选、填空或本次授权。多题、计划和长期授权回到会话处理。',
-                )
-              : null,
-            line(
-              '自动清除（秒）',
-              '设为 0 时保留完成通知。待操作提醒不计时。',
-              integer('countdown', 0, 120),
-            ),
+            c.body === 'excerpt' ? line(t('length'), t('lengthNote'), integer('length', 40, 360)) : null,
+            c.body !== 'title' ? check('context', t('context'), t('contextNote')) : null,
+            check('reply', t('reply'), t('replyNote')),
+            c.body !== 'title' ? check('interactive', t('interactive'), t('interactiveNote')) : null,
+            line(t('seconds'), t('clearNote'), integer('countdown', 0, 120)),
           ),
           group(
-            '声音',
-            check('split', '区分完成与等待操作', '授权、提问和计划审阅使用待操作提示音'),
+            t('sound'),
+            check('split', t('split'), t('splitNote')),
             sound('complete'),
             c.split ? sound('attention') : null,
             line(
-              '音量 · ' + c.volume + '%',
-              'Windows 默认音效跟随系统音量',
+              t('volume') + ' · ' + c.volume + '%',
+              t('systemVolume'),
               h('input', {
                 type: 'range',
                 min: 0,
                 max: 100,
-                'aria-label': '音量',
+                'aria-label': t('volume'),
                 value: c.volume,
                 onChange: (e) => save({ volume: +e.target.value }),
               }),
             ),
-            check('quiet', '定时静音', '仍显示横幅，测试通知可试听'),
+            check('quiet', t('quiet'), t('quietNote')),
             c.quiet
               ? line(
-                  '静音时段',
-                  '使用本地时间，可跨午夜',
+                  t('hours'),
+                  t('localTime'),
                   h(
                     'div',
                     { className: 'dit-controls' },
@@ -801,45 +1007,45 @@ window.__ModuleLoader__.load({
               : null,
           ),
           group(
-            '任务栏与活动中心',
+            t('taskbar'),
             line(
-              '打开或关闭活动中心',
+              t('toggleCenter'),
               help,
               binding?.keys.length
                 ? h(UI.ShortcutKeys, { keys: binding.keys })
-                : h('small', null, '暂无快捷键'),
+                : h('small', null, t('unbound')),
             ),
-            check('badge', '任务栏数字角标', '每个未读或待处理会话计一次'),
+            check('badge', t('badge'), t('badgeNote')),
             line(
-              '任务栏闪烁',
+              t('flash'),
               null,
-              select('flash', { waiting: '只在待操作时', all: '所有横幅', off: '从不' }),
+              select('flash', { waiting: t('waiting'), all: t('all'), off: t('never') }),
             ),
-            check('tray', '显示独立托盘图标', '左键打开活动中心，右键切换会话'),
-            c.tray ? check('blink', '有未读或待操作时闪动托盘图标') : null,
+            check('tray', t('tray'), t('trayNote')),
+            c.tray ? check('blink', t('blink')) : null,
           ),
           group(
-            '其他提醒偏好',
-            check('failures', '失败、受阻或达到输出上限'),
-            check('cancelled', '手动停止'),
-            check('grouped', '连续目标只提醒最后一轮'),
-            line('最短耗时（秒）', '0 表示每轮提醒，仅用于正常完成的回复', integer('delay', 0, 3600)),
+            t('more'),
+            check('failures', t('failures')),
+            check('cancelled', t('cancelled')),
+            check('grouped', t('grouped')),
+            line(t('minSeconds'), t('delayNote'), integer('delay', 0, 3600)),
             active
               ? line(
-                  '当前会话',
-                  c.muted.includes(active) ? '已静音' : '正常提醒',
-                  button(c.muted.includes(active) ? '恢复提醒' : '静音', () => mute(active)),
+                  t('current'),
+                  c.muted.includes(active) ? t('muted') : t('enabled'),
+                  button(c.muted.includes(active) ? t('unmute') : t('mute'), () => mute(active)),
                 )
               : null,
             c.muted.length
               ? line(
-                  '静音会话',
-                  c.muted.length + ' 个',
-                  button('全部恢复', () => save({ muted: [] })),
+                  t('mutedChats'),
+                  t('mutedCount', { count: c.muted.length }),
+                  button(t('restore'), () => save({ muted: [] })),
                 )
               : null,
           ),
-          h('small', { role: 'status' }, status, ' · 更改自动保存'),
+          h('small', { role: 'status' }, describe(status), ' · ', t('saved')),
         )
       }
       function style() {

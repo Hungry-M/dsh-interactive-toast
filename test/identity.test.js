@@ -44,11 +44,17 @@ test('the Windows identity, shortcut, launcher and activation class match', () =
   assert.ok(group.length <= 16)
   assert.ok(bridge.includes('DSH.InteractiveToast.' + clsid.slice(0, 8)))
   assert.ok(native.includes('"DSH Interactive Toast.lnk"'))
-  assert.ok(native.includes('"DisplayName","DSH Interactive Toast"'))
+  assert.ok(native.includes('const string DisplayName="DeepSeek Harness"'))
+  assert.ok(native.includes('SetValue("DisplayName",DisplayName)'))
+  assert.ok(native.includes('SetValue("IconUri",icon)'))
+  assert.ok(native.includes('Asset("icon.png")'))
+  assert.ok(native.includes('Asset("tray.ico")'))
+  assert.ok(native.includes('link.SetIconLocation(IconFile,0)'))
+  assert.ok(pkg.dsh.client.inject.includes('@deepseek-ai/dsh-client-locale'))
   for (const page of ['README.md', 'README.zh.md']) {
     assert.ok(read(page).includes(clsid) && read(page).includes(id))
   }
-  assert.ok(read('native/Shell.cs').includes('DSH Interactive Toast'))
+  assert.ok(read('native/Shell.cs').includes('Identity.DisplayName'))
 })
 
 test('the package lists explicit distribution files and includes privacy and license notices', () => {

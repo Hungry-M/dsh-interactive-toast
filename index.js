@@ -17,7 +17,7 @@ export function apply(ctx) {
   )
   const path = join(dir, 'preferences.json')
   let config = {},
-    status = '等待 DSH 窗口连接'
+    status = 'dit:waitingClient'
   try {
     config = JSON.parse(readFileSync(path, 'utf8'))
   } catch {}
@@ -50,7 +50,7 @@ export function apply(ctx) {
       if (!items.length) inbox.delete(client)
       return item
     }
-    if (waiters.size >= 8 && !waiters.has(client)) throw Error('窗口数超出限制')
+    if (waiters.size >= 8 && !waiters.has(client)) throw Error('dit:limit')
     waiters.get(client)?.(null)
     return new Promise((resolve) => {
       const timer = setTimeout(() => end(null), 12000)
@@ -74,7 +74,7 @@ export function apply(ctx) {
   ctx.connection.rpc.handle(channel, async (method, data, signal, peer) => {
     try {
       if (peer?.principal?.kind !== 'owner' || !validId(data?.client))
-        throw Error('仅允许本机所有者页面')
+        throw Error('dit:ownerOnly')
       signal.throwIfAborted()
       let value
       switch (method) {
@@ -117,7 +117,7 @@ export function apply(ctx) {
           value = true
           break
         default:
-          throw Error('不支持的操作')
+          throw Error('dit:unknownOp')
       }
       return { ok: true, value }
     } catch (e) {
@@ -127,7 +127,7 @@ export function apply(ctx) {
           code: 'interactive-toast/error',
           message:
             e?.code || e?.path
-              ? '通知操作失败，请检查本机文件访问权限'
+              ? 'dit:noAccess'
               : String(e.message).slice(0, 180),
           details: {},
         },
@@ -140,7 +140,7 @@ export function apply(ctx) {
       try {
         core.event(session, event)
       } catch {
-        status = '接收会话事件失败'
+        status = 'dit:eventError'
       }
     },
     { global: true },

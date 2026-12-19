@@ -7,7 +7,9 @@ import { setTimeout as pause } from 'node:timers/promises'
 import { settings } from '../lib/content.js'
 
 function client(pending, conflict = false) {
-  let plugin, dispose, wake, snapshot
+  let plugin, wake, snapshot, dictionaries, change
+  let lang = 'zh'
+  const disposers = []
   const commands = new Map()
   const actions = [],
     prompts = [],
@@ -35,6 +37,27 @@ function client(pending, conflict = false) {
   }
   const row = { id: 'abc', displayTitle: '会话', retainedBy: { mainView: 1 } }
   plugin.apply({
+    locale: {
+      getSnapshot: () => ({ active: lang }),
+      subscribe(fn) {
+        change = fn
+        return () => {
+          change = null
+        }
+      },
+      register(namespace, dict) {
+        assert.equal(namespace, 'dsh-interactive-toast')
+        dictionaries = dict
+        return () => {
+          dictionaries = null
+        }
+      },
+      bind: () => (key, params) => {
+        const value = dictionaries[lang]?.[key] ?? dictionaries.en[key]
+        assert.ok(value, key)
+        return value.replace(/\{(\w+)\}/g, (_, k) => params[k])
+      },
+    },
     shortcuts: {
       catalog: store(() =>
         [...commands.keys()].map((id) => ({ id, keys: ['Ctrl', '+', 'Alt', '+', 'U'] })),
@@ -63,7 +86,7 @@ function client(pending, conflict = false) {
       },
     },
     effect(fn) {
-      dispose = fn()
+      disposers.push(fn())
     },
     connection: {
       rpc: {
@@ -84,7 +107,14 @@ function client(pending, conflict = false) {
     actions,
     prompts,
     seats,
-    stop: () => dispose(),
+    stop: () => {
+      while (disposers.length) disposers.pop()()
+    },
+    locale(l) {
+      lang = l
+      change()
+    },
+    snapshot: () => snapshot,
     replace: (p) => {
       pending = p
     },
@@ -102,6 +132,30 @@ function client(pending, conflict = false) {
     },
   }
 }
+test('DSH language changes update controls, the host and approval details, preserving the request key', async (t) => {
+  const view = client({
+    kind: 'approval',
+    answerable: true,
+    toolName: 'QA',
+    displayReason: { zh: '测试', en: 'Test' },
+  })
+  t.after(view.stop)
+  await pause(145)
+  const previous = view.snapshot().rows[0].pending
+  const label = view.commands.get('interactiveToast.activity').label
+  assert.equal(label(), '打开或关闭活动中心')
+  assert.equal(previous.text, 'QA · 测试')
+  view.locale('en')
+  await pause(145)
+  assert.equal(label(), 'Toggle activity center')
+  assert.equal(view.snapshot().lang, 'en')
+  assert.equal(view.snapshot().rows[0].pending.key, previous.key)
+  assert.equal(view.snapshot().rows[0].pending.text, 'QA · Test')
+  view.locale('fr')
+  await pause(145)
+  assert.equal(view.snapshot().lang, 'en')
+  assert.equal(label(), 'Toggle activity center')
+})
 test('DSH browser bridge', async (t) => {
   const runs = []
   const mount = (p) => {

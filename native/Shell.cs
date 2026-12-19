@@ -39,7 +39,7 @@ namespace InteractiveToast {
     public Shell(int owner) {
       parent=owner;
       using(var self=Process.GetCurrentProcess()) sessionId=self.SessionId;
-      tray.Text="DSH Interactive Toast";
+      tray.Text=Identity.DisplayName;
       tray.MouseClick+=(s,e)=>{if(e.Button==MouseButtons.Left) Open(null);};
       blink.Tick+=(s,e)=>{bright=!bright;tray.Icon=bright?icon:Dim();};
     }
@@ -83,6 +83,10 @@ namespace InteractiveToast {
       flashing=on;
     }
     static Icon Draw(int count,bool waiting) {
+      if(count==0 && Identity.IconFile!=null) {
+        try {return new Icon(Identity.IconFile,32,32);}
+        catch(ArgumentException) {} catch(System.IO.IOException) {} catch(UnauthorizedAccessException) {}
+      }
       using(var b=new Bitmap(48,48)) using(var g=Graphics.FromImage(b)) {
         g.SmoothingMode=SmoothingMode.AntiAlias;
         g.TextRenderingHint=System.Drawing.Text.TextRenderingHint.AntiAliasGridFit;
@@ -104,8 +108,8 @@ namespace InteractiveToast {
         com=Activator.CreateInstance(Type.GetTypeFromCLSID(new Guid("56FDF344-FD6D-11D0-958A-006097C9A090")));
         var bar=(ITaskbarList3)com;
         bar.HrInit();
-        bar.SetOverlayIcon(hwnd,count>0?icon.Handle:IntPtr.Zero,count+" 个会话需要查看");
-      } catch(COMException) {Bridge.Status("任务栏角标不可用");}
+        bar.SetOverlayIcon(hwnd,count>0?icon.Handle:IntPtr.Zero,count+(current.lang=="en"?" chats need attention":" 个会话需要查看"));
+      } catch(COMException) {Bridge.Status("dit:overlayError");}
       finally { if(com!=null) Marshal.ReleaseComObject(com); }
     }
     void AddGroup(ContextMenuStrip menu,string label,Func<Row,bool> predicate) {
@@ -125,12 +129,13 @@ namespace InteractiveToast {
       var previous=tray.ContextMenuStrip;
       if(previous!=null && previous.Visible) return;
       var menu=new ContextMenuStrip {ShowImageMargin=false};
-      menu.Items.Add("打开活动中心",null,(s,e)=>Open(null));
-      AddGroup(menu,"等你处理",r=>r.waiting);
-      AddGroup(menu,"正在运行",r=>r.running&&!r.waiting);
-      AddGroup(menu,"未读",r=>r.unread&&!r.waiting);
-      AddGroup(menu,"置顶",r=>r.pinned);
-      AddGroup(menu,"最近",r=>true);
+      bool en=current.lang=="en";
+      menu.Items.Add(en?"Open activity center":"打开活动中心",null,(s,e)=>Open(null));
+      AddGroup(menu,en?"Needs input":"等你处理",r=>r.waiting);
+      AddGroup(menu,en?"Running":"正在运行",r=>r.running&&!r.waiting);
+      AddGroup(menu,en?"Unread":"未读",r=>r.unread&&!r.waiting);
+      AddGroup(menu,en?"Pinned":"置顶",r=>r.pinned);
+      AddGroup(menu,en?"Recent":"最近",r=>true);
       tray.ContextMenuStrip=menu;
       if(previous!=null)previous.Dispose();
     }
@@ -141,11 +146,12 @@ namespace InteractiveToast {
       return value.Substring(0,keep)+"…";
     }
     public void State(Packet packet) {
+      bool languageChanged=current==null || current.lang!=packet.lang;
       current=packet;
       var hwnd=Window();
       if(packet.stopFlash) Flash(false);
       var waiting=packet.waiting>0;
-      if(hwnd!=lastWindow || packet.count!=lastCount || waiting!=lastWait) {
+      if(hwnd!=lastWindow || packet.count!=lastCount || waiting!=lastWait || languageChanged) {
         Icon old=icon;
         icon=Draw(packet.count,waiting);
         tray.Icon=icon;
@@ -153,7 +159,9 @@ namespace InteractiveToast {
         if(old!=null)old.Dispose();
         lastWindow=hwnd;lastCount=packet.count;lastWait=waiting;
       }
-      var tip="DSH Interactive Toast · 待操作 "+packet.waiting+" · 共 "+packet.total+" 个会话需查看";
+      var tip=Identity.DisplayName+(packet.lang=="en"
+        ?" · "+packet.waiting+" waiting · "+packet.total+" to review"
+        :" · 待操作 "+packet.waiting+" · 共 "+packet.total+" 个会话需查看");
       foreach(var row in packet.items.Where(r=>!r.muted&&(r.unread||r.waiting)).OrderByDescending(r=>r.waiting).Take(2))
         tip+="\n"+(row.waiting?"• ":"· ")+Shorten(row.title,16);
       tray.Text=Shorten(tip,63);

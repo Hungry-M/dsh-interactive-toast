@@ -16,7 +16,7 @@ DSH Interactive Toast 以独立仓库开发，按 DeepSeek Harness 的公开接�
 [OpenAI 桌面通知与活动视图](https://learn.chatgpt.com/docs/notifications?surface=app)介绍了每轮完成、等待权限、等待回答三类开关，以及 Windows 的 Ctrl+Alt+U。下列对照说明记录了本项目设计时参考的交互行为。
 
 - **事件和输入分开理解。** 一轮完成可以同时显示正文、支持点击返回和输入下一条消息。权限请求可用按钮决定。等待输入也可以只提供跳转，让用户在完整会话里作答。按交互看，有阅读、按钮选择、文本输入与点按跳转，几种形式可以组合。
-- **普通完成通知使用末条助手消息。** 常规路径读取 `lastAgentMessage`，特定结果就绪、定时任务等路径可有专用文案或摘要，无正文时也有通用文案。横幅可见的字数受系统布局影响。DSH Interactive Toast 0.3.1 在本地清理常见 Markdown 后，默认把可用正文交给系统排版。传输过长时按转义后的 XML 大小缩减，预算设为 5000 字节。160 字仅用于可选的固定长度模式。
+- **普通完成通知使用末条助手消息。** 常规路径读取 `lastAgentMessage`，特定结果就绪、定时任务等路径可有专用文案或摘要，无正文时也有通用文案。横幅可见的字数受系统布局影响。DSH Interactive Toast 0.3.2 在本地清理常见 Markdown 后，默认把可用正文交给系统排版。传输过长时按转义后的 XML 大小缩减，预算设为 5000 字节。160 字仅用于可选的固定长度模式。
 - **应用内与系统表面。** 活动中心、托盘菜单和角标各有自己的显示位置。DSH 的标准授权请求只提供本次允许和拒绝两种答复。需要审阅计划或决定持久权限时，插件打开原会话。
 - **声音。** 本项目的两段内置提示音为 48 kHz、16 位、双声道 PCM WAV，由本项目的合成器生成。仓库不含 Codex 的音频、图标或程序文件。
 
@@ -28,7 +28,11 @@ DSH Interactive Toast 以独立仓库开发，按 DeepSeek Harness 的公开接�
 - [DSH 的自动审查](https://github.com/deepseek-ai/deepseek-harness/blob/9e7a0955611d0ce6ad198b8b750cbb90ee1d120b/packages/experimental/auto-review/README.zh.md)在审查结果需要人工接手、且策略允许时发出审批请求。插件只处理仍可作答的请求，不改变审批策略。
 - [DSH 快捷键](https://github.com/deepseek-ai/deepseek-harness/blob/9e7a0955611d0ce6ad198b8b750cbb90ee1d120b/packages/client/shortcuts/README.zh.md)负责 `interactiveToast.activity` 的录制、校验和持久化。界面调用 [DSH UI 组件](https://github.com/deepseek-ai/deepseek-harness/tree/9e7a0955611d0ce6ad198b8b750cbb90ee1d120b/packages/client/ui-primitives)中的 Switch、Button、Input、Menu、ShortcutKeys 和 Modal，布局使用宿主主题变量。
 
+- **仅提醒的提问通知。** 参考 Codex 显示会话名、通用提问文案和 Close 按钮的样式。插件对不适合在横幅答复的普通提问使用该样式。关闭按钮由 Windows 处理，点击正文使用插件的回跳路径。
+
 ## 接口与许可
+
+- [DSH 语言服务](https://github.com/deepseek-ai/deepseek-harness/blob/master/packages/client/locale/README.md)。通过 `ctx.locale` 注册翻译并订阅语言变更。
 
 - [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness)。针对 DSH 0.3.0-rc.3 核对了 `session/event`、`uiSession.sessionStatus`、`uiWorkspace.openSession`、`remote.session.prompt`、PendingApproval 和 PendingQuestion。客户端用 DSH 插槽挂载，宿主与客户端使用自带 RPC。
 - [Windows 应用通知结构](https://learn.microsoft.com/en-us/windows/apps/develop/notifications/app-notifications/app-notifications-schema)、[进度条](https://learn.microsoft.com/en-us/uwp/schemas/tiles/toastschema/element-progress)、[激活回调](https://learn.microsoft.com/en-us/windows/win32/api/notificationactivationcallback/nf-notificationactivationcallback-inotificationactivationcallback-activate)、[快捷方式激活属性](https://learn.microsoft.com/en-us/windows/win32/properties/props-system-appusermodel-toastactivatorclsid)。

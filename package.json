@@ -1,6 +1,6 @@
 {
   "name": "dsh-interactive-toast",
-  "version": "0.3.1",
+  "version": "0.3.2",
   "description": "Interactive Windows notifications for DeepSeek Harness, with inline replies, questions and approval actions",
   "author": "Hungry-M",
   "license": "MIT",
@@ -65,6 +65,7 @@
       "immediately": true,
       "inject": [
         "@deepseek-ai/dsh-client-connection",
+        "@deepseek-ai/dsh-client-locale",
         "@deepseek-ai/dsh-client-shortcuts",
         "@deepseek-ai/dsh-client-ui-primitives",
         "@deepseek-ai/dsh-client-ui-settings",

@@ -52,6 +52,55 @@ function rig(cfg = {}) {
 }
 const q = { kind: 'question', key: 'q1', direct: true, text: '选择一个', options: ['一个', '两个'] }
 const approval = { kind: 'approval', key: 'p1', direct: true, text: '工具请求确认' }
+
+test('complex questions use a Windows-only dismiss action and keep the DSH request pending', () => {
+  const { core, sync, click, actions, packets } = rig()
+  const pending = { ...q, direct: false, text: 'answer only in DSH' }
+  const rows = [{ id, title: 'Project', pending }]
+  sync(rows)
+  const card = core.cards.get(id)
+  assert.equal(card.title, 'Project')
+  assert.equal(card.body, '你的助手想问你一个问题')
+  assert.equal(card.buttons.length, 0)
+  const xml = packets.find((x) => x.op === 'show').xml
+  assert.match(xml, /activationType="system" arguments="dismiss" content="关闭"/)
+  assert.doesNotMatch(xml, /answer only in DSH|<input|:0"/)
+  assert.equal(click('dismiss'), false)
+  assert.equal(actions.length, 0)
+  sync(rows)
+  assert.equal(packets.filter((x) => x.op === 'show').length, 1)
+  assert.equal(core.view.rows[0].pending.key, q.key)
+  click('open')
+  assert.equal(actions[0][0].action, 'open')
+})
+test('English toasts distinguish replies, input, choices, approvals and private reminders', () => {
+  const cfg = settings()
+  const render = (card) => toast({ ...card, token: 'test' })
+  const reply = render(completion('Notes', 'completed', '原文', cfg, 'en'))
+  assert.match(reply, /placeHolderContent="Reply to DeepSeek"/)
+  assert.match(reply, /原文/)
+  assert.match(render(requestCard('Notes', { ...q, options: [] }, cfg, 'en')), /Type your answer/)
+  assert.match(render(requestCard('Notes', q, cfg, 'en')), /content="两个"/)
+  assert.match(render(requestCard('Notes', approval, cfg, 'en')), /Allow once/)
+  for (const opts of [{ body: 'title' }, { interactive: false }]) {
+    const xml = render(requestCard('Notes', q, settings(opts), 'en'))
+    assert.match(xml, /Your assistant has a question for you/)
+    assert.match(xml, /content="Close"/)
+    assert.doesNotMatch(xml, /选择一个|<input|content="两个"/)
+  }
+})
+test('a live locale switch changes future cards and tray state without replaying sound', () => {
+  const { packets, sync, finish, core } = rig()
+  sync([{ id, title: 'Session' }], { lang: 'en' })
+  finish()
+  assert.match(packets.at(-1).xml, /Reply to DeepSeek/)
+  sync([{ id, title: 'Session' }], { lang: 'zh' })
+  assert.equal(packets.at(-1).op, 'state')
+  assert.equal(packets.at(-1).lang, 'zh')
+  assert.equal(packets.filter((p) => p.op === 'show').length, 1)
+  core.preview(true)
+  assert.match(packets.at(-1).xml, /等你回答/)
+})
 test('only public text, never reasoning or arguments', () => {
   assert.equal(
     messageText({
@@ -79,7 +128,7 @@ test('toast XML budget covers escaping, Unicode clusters and the quick reply fie
   const xml = toast({ ...card, token: 'test', countdown: 90, context: '目录' })
   assert.ok(Buffer.byteLength(xml) <= 5000)
   assert.match(xml, /(&lt;|&amp;|👩‍💻)…<\/text>/)
-  assert.match(xml, /placeHolderContent="回复 DeepSeek，开始下一轮"/)
+  assert.match(xml, /placeHolderContent="回复DeepSeek"/)
   assert.match(xml, /<\/toast>$/)
 })
 test('question input and conversation reply route to different actions', () => {
