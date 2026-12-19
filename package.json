@@ -1,6 +1,6 @@
 {
   "name": "dsh-interactive-toast",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "description": "Interactive Windows notifications for DeepSeek Harness, with inline replies, questions and approval actions",
   "author": "Hungry-M",
   "license": "MIT",
@@ -47,6 +47,7 @@
     "sounds/complete.wav",
     "sounds/attention.wav",
     "README.md",
+    "README.zh.md",
     "LICENSE",
     "REFERENCES.md",
     "CHANGELOG.md",

@@ -42,7 +42,7 @@ namespace InteractiveToast {
     public static void Status(string text){Emit(new { type="status",message=text });}
     public static void Action(string args,string draft) {
       Post(delegate {
-        if(args.EndsWith(":open",StringComparison.Ordinal))shell.Raise();
+        // The host validates the tag before dispatching a single raise request.
         Emit(new {type="activate",args=args,draft=draft});
       });
     }
@@ -103,6 +103,18 @@ namespace InteractiveToast {
       if(buffer!=null) buffer.Dispose();
       player=null;
     }
+    // On Windows 10 a new unpackaged AUMID can be missing from the settings
+    // database until its first notification. Show still applies OS policy.
+    static bool CanNotify(Func<NotificationSetting> read) {
+      try { return read()==NotificationSetting.Enabled; }
+      catch(Exception e) {
+        if(e.HResult!=unchecked((int)0x80070490)) throw;
+        return true;
+      }
+    }
+    static bool CanNotify() {
+      return notifier!=null && CanNotify(()=>notifier.Setting);
+    }
     static void Dispatch(Packet data) {
       if(data.op=="state") {shell.State(data);return;}
       if(data.op=="raise") {shell.Raise();return;}
@@ -113,7 +125,7 @@ namespace InteractiveToast {
       }
       if(data.op!="show")return;
       if(!String.IsNullOrEmpty(data.wave))buffers[data.sound]=Convert.FromBase64String(data.wave);
-      if(notifier==null || notifier.Setting!=NotificationSetting.Enabled) {
+      if(!CanNotify()) {
         Status("请在 Windows 通知设置中启用 DSH Interactive Toast");
         return;
       }
@@ -143,6 +155,17 @@ namespace InteractiveToast {
     }
     // This path creates in-memory WinRT objects without displaying anything or registering an identity.
     static int Probe() {
+      // Exercise first registration without touching system settings in CI.
+      if(!CanNotify(()=>NotificationSetting.Enabled) ||
+         CanNotify(()=>NotificationSetting.DisabledForApplication) ||
+         CanNotify(()=>NotificationSetting.DisabledForUser) ||
+         CanNotify(()=>NotificationSetting.DisabledByGroupPolicy) ||
+         !CanNotify(()=>{throw new System.Runtime.InteropServices.COMException("Missing",unchecked((int)0x80070490));}))
+        throw new InvalidOperationException("Unexpected notification setting");
+      try {
+        CanNotify(()=>{throw new UnauthorizedAccessException();});
+        throw new InvalidOperationException("Unexpected error suppressed");
+      } catch(UnauthorizedAccessException) {}
       string line;
       var serializer=new JavaScriptSerializer();
       while((line=In.ReadLine())!=null) {
@@ -178,7 +201,7 @@ namespace InteractiveToast {
             GC.KeepAlive(ui.Handle);
             identity.Register();
             notifier=ToastNotificationManager.CreateToastNotifier(Identity.Id);
-            Status(notifier.Setting==NotificationSetting.Enabled?"Windows 通知已就绪":"Windows 通知已关闭");
+            Status(CanNotify()?"Windows 通知已就绪":"Windows 通知已关闭");
             new Thread(Read){IsBackground=true}.Start();
             Application.Run();
             foreach(var id in new List<string>(timers.Keys)) CancelTimer(id);

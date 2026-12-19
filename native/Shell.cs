@@ -57,16 +57,21 @@ namespace InteractiveToast {
     }
     public void Raise() {
       var h=Window();
-      if(h==IntPtr.Zero || !IsWindowVisible(h)) {
-        try { Process.Start(new ProcessStartInfo("dsh://open"){UseShellExecute=true}); } catch {}
-        return;
+      if(h!=IntPtr.Zero && IsWindowVisible(h)) {
+        if(IsIconic(h)) ShowWindowAsync(h,9);
+        if(GetForegroundWindow()==h || SetForegroundWindow(h)) {
+          Flash(false);
+          return;
+        }
       }
-      if(IsIconic(h)) ShowWindowAsync(h,9);
-      SetForegroundWindow(h);
-      Flash(false);
+      // DSH owns window restoration and focus when Windows declines a direct raise.
+      try {
+        using(var launcher=Process.Start(new ProcessStartInfo("dsh://open"){UseShellExecute=true})) {}
+        Flash(false);
+      } catch { Flash(true); }
     }
     void Open(string id) {
-      Raise();
+      if(id==null) Raise();
       Bridge.Emit(new {type="tray",center=id==null,id=id});
     }
     public void Flash(bool on) {

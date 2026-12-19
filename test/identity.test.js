@@ -15,8 +15,22 @@ test('the bundle, client, host, repository and install instructions agree', () =
   assert.ok(read('cordis.patch.yml').includes('name: ' + name))
   assert.ok(read('client.js').includes("id: '" + name + "'"))
   assert.ok(read('client.js').includes("'/" + name + "'"))
-  assert.ok(read('README.md').includes(name + '-' + pkg.version + '.tgz'))
-  assert.ok(read('README.md').includes('InteractiveToast-' + pkg.version + '.exe'))
+  for (const doc of ['README.md', 'README.zh.md']) {
+    assert.ok(read(doc).includes(name + '-' + pkg.version + '.tgz'))
+    assert.ok(read(doc).includes('InteractiveToast-' + pkg.version + '.exe'))
+  }
+})
+
+test('localized installation guides link to each other and the matching release', () => {
+  for (const [page, other] of [
+    ['README.md', 'README.zh.md'],
+    ['README.zh.md', 'README.md'],
+  ]) {
+    const content = read(page)
+    assert.ok(content.includes('](' + other + ')'))
+    assert.ok(content.includes('/releases/tag/v' + pkg.version))
+    assert.ok(content.includes('dsh plugin --profile desktop add'))
+  }
 })
 
 test('the Windows identity, shortcut, launcher and activation class match', () => {
@@ -31,7 +45,9 @@ test('the Windows identity, shortcut, launcher and activation class match', () =
   assert.ok(bridge.includes('DSH.InteractiveToast.' + clsid.slice(0, 8)))
   assert.ok(native.includes('"DSH Interactive Toast.lnk"'))
   assert.ok(native.includes('"DisplayName","DSH Interactive Toast"'))
-  assert.ok(read('README.md').includes(clsid) && read('README.md').includes(id))
+  for (const page of ['README.md', 'README.zh.md']) {
+    assert.ok(read(page).includes(clsid) && read(page).includes(id))
+  }
   assert.ok(read('native/Shell.cs').includes('DSH Interactive Toast'))
 })
 
@@ -41,13 +57,14 @@ test('the package lists explicit distribution files and includes privacy and lic
   for (const file of files) {
     assert.match(
       file,
-      /^(?:LICENSE|(?:[A-Z_]+\.md)|(?:client|index)\.js|cordis\.patch\.yml|(?:lib|test|scripts)\/[a-z.-]+\.js|native\/\w+\.cs|sounds\/(?:complete|attention)\.wav)$/,
+      /^(?:LICENSE|README\.zh\.md|[A-Z_]+\.md|(?:client|index)\.js|cordis\.patch\.yml|(?:lib|test|scripts)\/[a-z.-]+\.js|native\/\w+\.cs|sounds\/(?:complete|attention)\.wav)$/,
     )
     assert.ok(existsSync(new URL(file, root)), 'Missing ' + file)
   }
   for (const file of [
     'LICENSE',
     'README.md',
+    'README.zh.md',
     'THIRD_PARTY_NOTICES.md',
     'SECURITY.md',
     'PRIVACY.md',
