@@ -48,7 +48,7 @@ assert.equal(reports.length, packets.length)
 for (const [i, r] of reports.entries()) {
   assert.equal(r.type, 'probe')
   assert.equal(r.token, packets[i].token)
-  assert.equal(r.group, 'notify-kit')
+  assert.equal(r.group, 'InteractiveToast')
   assert.ok(r.xml.includes(samples[i].title.replaceAll('&', '&amp;')))
 }
 assert.match(reports[0].xml, /input id="draft"/)

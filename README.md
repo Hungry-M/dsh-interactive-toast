@@ -1,17 +1,17 @@
-# DSH Notify Kit
+# DSH Interactive Toast
 
-**在 Windows 10 / 11 上接收 DeepSeek Harness 完成、授权和提问通知。** 点正文回原会话，也可以在横幅中回复、选择答案或处理简短授权。默认将最后一条助手回复交给 Windows 排版，无需额外模型调用。
+**适用于 Windows 10 / 11 的非官方 DeepSeek Harness 通知插件。** 点正文回原会话，也可以在横幅中回复、选择答案或处理简短授权。默认将最后一条助手回复交给 Windows 排版，无需额外模型调用。通知内容可能出现在锁屏上，详见[隐私说明](PRIVACY.md)。
 
-版本 **0.2.0 预览版**，面向 Windows x64 本地桌面和 DeepSeek Harness 0.3.0-rc.3。项目包含 DSH 的 Host 和 Client 两部分、Windows 原生辅助程序源码、两段原创音效与测试。设计参考和行为差异见 [REFERENCES.md](REFERENCES.md)。
+版本 **0.3.0 预览版**，面向 Windows x64 本地桌面和 DeepSeek Harness 0.3.0-rc.3。项目包含 DSH 的 Host 和 Client 两部分、Windows 原生辅助程序源码、两段原创音效与测试。设计参考和行为差异见 [REFERENCES.md](REFERENCES.md)。
 
 ## 安装和初次使用
 
-1. 打开 DSH 侧栏的 **插件 → 添加插件 → 安装第三方插件**，粘贴 `dsh-notify-kit-0.2.0.tgz` 的本地绝对路径并安装。开发时也可填写含有本项目 `package.json` 的目录绝对路径。
+1. 打开 DSH 侧栏的 **插件 → 添加插件 → 安装第三方插件**，粘贴 `dsh-interactive-toast-0.3.0.tgz` 的本地绝对路径并安装。开发时也可填写含有本项目 `package.json` 的目录绝对路径。
 2. 确认插件已启用。若提示需要重启，完全退出 DSH 后重新打开。建议只启用一个通知插件，避免重复弹窗和角标互相覆盖。
 3. 进入 **设置 → 桌面通知**。状态显示“Windows 通知已就绪”后，点 **测试通知**。测试操作只触发样例，不向模型发消息。
 4. 想用声音分辨状态，打开 **声音 → 区分完成与等待操作**。分别选择两种提示音，点相邻的测试按钮试听。设置自动保存。
 
-从上一版升级时，先禁用并移除旧版，再安装新版并重启 DSH。已有的“仅标题”和固定字数偏好会保留。要改成自然截断，请在 **桌面通知 → 系统横幅 → 通知正文** 选择 **由 Windows 排版**。
+从早期预览版升级时，先禁用并移除旧版，再安装新版并重启 DSH。0.3.0 启用独立的 Windows 通知标识和配置目录，旧版的静音、声音、隐私和快捷键偏好需要重新设置。若要隐藏正文，建议在运行首个任务前选择 **桌面通知 → 系统横幅 → 通知正文 → 仅标题**。
 
 首次运行在当前用户目录编译 x64 辅助程序，使用系统的 .NET Framework 4.8、Framework64 下的 C# 编译器和 Windows 元数据。建议使用 Windows 10 22H2 或 Windows 11。安装包提供源码，无安装脚本、第三方 npm 运行依赖或预编译 EXE。
 
@@ -60,12 +60,12 @@
 ## 本机数据与卸载
 
 - DSH 宿主与页面经宿主自带的 RPC 同步会话状态。辅助程序通过标准输入输出接收通知和返回操作。插件不为生成预览请求任何外部服务。用户主动发送的回复沿用 DSH 的正常会话流程。
-- 参数、导入音效和编译缓存位于 `%LOCALAPPDATA%\DSH Notify Kit`。配置文件为 `preferences.json`，静音列表保存会话 ID。通知正文和激活令牌只驻留在插件内存及 Windows 通知中。
-- 启用期间注册当前用户的应用标识 `Dsh.NotifyKit.Desktop`、COM 激活类 `{E7E668C4-591F-42A9-B46F-48CE25C85B0B}` 和开始菜单快捷方式 `DSH Notify Kit.lnk`。插件正常退出时撤销自己的注册项和通知。原生进程按 Windows 登录会话单实例运行，建议使用一个本地 DSH profile。
+- 参数、导入音效和编译缓存位于 `%LOCALAPPDATA%\DSH Interactive Toast`。配置文件为 `preferences.json`，静音列表保存会话 ID。通知正文和激活令牌只驻留在插件内存及 Windows 通知中。
+- 启用期间注册当前用户的应用标识 `Dsh.InteractiveToast.Desktop`、COM 激活类 `{47EF39E9-D62A-434F-AC10-683BD7288A02}` 和开始菜单快捷方式 `DSH Interactive Toast.lnk`。插件正常退出时撤销自己的注册项和通知。原生进程按 Windows 登录会话单实例运行，建议使用一个本地 DSH profile。
 - 从 DSH 插件页禁用或移除本插件。若异常关机后仍有注册项，先完全退出 DSH，再用 PowerShell 执行下面的命令。确认无需保留设置和自定义声音后可手动清理上述缓存目录。
 
 ```powershell
-& "$env:LOCALAPPDATA\DSH Notify Kit\NotifyKit-0.2.0.exe" --cleanup
+& "$env:LOCALAPPDATA\DSH Interactive Toast\InteractiveToast-0.3.0.exe" --cleanup
 ```
 
 ## 验证与开发
@@ -79,9 +79,13 @@ npm.cmd run tones
 npm.cmd pack --ignore-scripts
 ```
 
-- 26 项 Node 测试覆盖截取、授权时效、选项映射、过期点击、回到会话、静音跨日、音量、倒计时、计数和模拟的 DSH 客户端。
+- Node 测试覆盖包名、Windows 标识、截取、授权时效、选项映射、过期点击、回到会话、静音跨日、音量、倒计时、计数和模拟的 DSH 客户端。
 - Windows 离线检查创建 7 个 WinRT 通知对象，验证进度绑定与 WAV 加载。检查不会注册应用、弹出横幅或播放声音。
-- 在隔离的 DSH 0.3.0-rc.3 Web 页面验证了加载、原生菜单、活动中心、两种测试通知和改键。用内置编辑器将 Ctrl+Alt+U 改成 Ctrl+Shift+Y 后，旧键失效，新键可开关活动中心。这个测试替换了原生进程，用记录器核对输出。
+- 设置页使用 DSH 提供的原生控件。请在测试配置中检查设置保存、两种测试通知和快捷键的重新绑定。
 - **待实机验证**。在 Windows 10 与 11 的真实桌面上检查 COM 激活、任务栏图标、系统通知历史和实际出声。建议使用两个测试会话，依次测试点正文跳转、单选、填空、拒绝无害请求、旧通知失效和快速回复，确认每次只影响原会话。跨窗口或跨 profile 同时运行尚未覆盖。
 
-[MIT 许可](LICENSE) · [四款参考插件与接口出处](REFERENCES.md)
+## 许可与贡献
+
+源码和原创提示音按 [MIT 许可](LICENSE) 分发。提交贡献前请阅读[贡献指南](CONTRIBUTING.md)中的 DCO 1.1 与再许可条款。
+
+[更新记录](CHANGELOG.md) · [安全报告](SECURITY.md) · [第三方声明](THIRD_PARTY_NOTICES.md) · [设计参考](REFERENCES.md)

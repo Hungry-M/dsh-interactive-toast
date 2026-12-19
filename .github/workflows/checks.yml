@@ -1,0 +1,85 @@
+name: Checks
+on:
+  push:
+    branches: [main]
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    name: Test and verify package
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - run: npm test
+      - name: Inspect archive and run packaged tests
+        run: |
+          set -euo pipefail
+          dir="$(mktemp -d)"
+          npm pack --ignore-scripts --json --pack-destination "$dir" > "$dir/pack.json"
+          node scripts/check-pack.mjs "$dir/pack.json"
+          tar -xzf "$dir"/*.tgz -C "$dir"
+          cd "$dir/package"
+          npm test
+          sha256sum "$dir"/*.tgz
+
+  windows:
+    name: Windows notification probe
+    runs-on: windows-latest
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - run: npm test
+      - name: Check local Windows SDK metadata and load notifications offline
+        shell: pwsh
+        run: |
+          if (Test-Path -LiteralPath "$env:SystemRoot\System32\WinMetadata\Windows.UI.winmd") {
+            npm.cmd run test:windows
+            if ($LASTEXITCODE -ne 0) { throw "WinRT probe failed" }
+          } else {
+            Write-Warning "WinRT metadata is not installed on this Windows Server image. Run the desktop probe locally."
+          }
+
+  dco:
+    name: DCO sign-off
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify a sign-off on every proposed commit
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          revisions=$(git rev-list "$BASE_SHA..$HEAD_SHA")
+          test -n "$revisions"
+          status=0
+          for revision in $revisions; do
+            if ! git log -1 --format=%B "$revision" | git interpret-trailers --parse | grep -Ei '^Signed-off-by: [^<>]+ <[^@ <>]+@[^@ <>]+>$' >/dev/null; then
+              echo "::error::Missing Signed-off-by on $revision"
+              status=1
+            fi
+          done
+          exit "$status"

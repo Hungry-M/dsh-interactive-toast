@@ -1,6 +1,6 @@
 // Client half of the DSH bundle. Uses the session catalog and live request objects, never scrapes cards.
 window.__ModuleLoader__.load({
-  id: 'dsh-notify-kit',
+  id: 'dsh-interactive-toast',
   factory(require) {
     const R = require('react'),
       h = R.createElement
@@ -198,7 +198,7 @@ window.__ModuleLoader__.load({
       const warn = (e) => update({ error: String(e.message || e).slice(0, 200) })
       async function rpc(method, body = {}) {
         const res = await ctx.connection.rpc.call(
-          '/dsh-notify-kit',
+          '/dsh-interactive-toast',
           method,
           { ...body, client },
           abort.signal,
@@ -312,7 +312,7 @@ window.__ModuleLoader__.load({
       function toggle() {
         update({ opened: !state.opened })
       }
-      const commandId = 'notifyKit.activity'
+      const commandId = 'interactiveToast.activity'
       let releaseShortcut
       function bindShortcut(enabled) {
         if (releaseShortcut || abort.signal.aborted) return
@@ -320,10 +320,10 @@ window.__ModuleLoader__.load({
         const command = {
           id: commandId,
           label: () => '打开或关闭活动中心',
-          aliases: ['Activity', 'Notify Kit', '桌面通知'],
+          aliases: ['Activity', 'Interactive Toast', '桌面通知'],
           defaults: enabled ? { 'desktop:windows': chord, 'web:windows': chord } : {},
           regions: ['page', 'editable', 'terminal'],
-          modals: ['notify-kit-activity', 'settings'],
+          modals: ['interactive-toast-activity', 'settings'],
           resolve: ({ modal }) => {
             if (modal && !command.modals.includes(modal)) return { status: 'blocked', reason: 'modal' }
             return { status: 'handled', run: toggle }
@@ -359,10 +359,10 @@ window.__ModuleLoader__.load({
       function mount(name, options, component) {
         ctx.slots.inject(name, () => ctx.slots.register({ name, ...options }, component))
       }
-      mount('conversation.session.header.utilities', { id: 'notify-kit-bell', order: 25 }, Bell)
-      mount('shell.overlay', { id: 'notify-kit-activity' }, Activity)
-      mount('settings.section', { id: 'notify-kit', label: () => '桌面通知', order: 87 }, Preferences)
-      mount('settings.section.icon', { id: 'notify-kit' }, BellIcon)
+      mount('conversation.session.header.utilities', { id: 'interactive-toast-bell', order: 25 }, Bell)
+      mount('shell.overlay', { id: 'interactive-toast-activity' }, Activity)
+      mount('settings.section', { id: 'interactive-toast', label: () => '桌面通知', order: 87 }, Preferences)
+      mount('settings.section.icon', { id: 'interactive-toast' }, BellIcon)
       ctx.effect(() => {
         const remove = [ctx.sessions.list, ctx.workspaces.list, table].map((store) =>
           store.subscribe(schedule),
@@ -462,17 +462,17 @@ window.__ModuleLoader__.load({
             open: true,
             title: '活动中心',
             closeLabel: '关闭',
-            className: 'dnk-dialog',
-            shortcutModal: 'notify-kit-activity',
+            className: 'dit-dialog',
+            shortcutModal: 'interactive-toast-activity',
             onClose: close,
           },
           style(),
           h(
             'div',
-            { className: 'dnk dnk-activity' },
+            { className: 'dit dit-activity' },
             h(
               'div',
-              { className: 'dnk-tabs' },
+              { className: 'dit-tabs' },
               ...tabs.map(([key, label]) =>
                 h(
                   UI.Button,
@@ -490,7 +490,7 @@ window.__ModuleLoader__.load({
             data.error ? h('p', { role: 'alert' }, data.error) : null,
             h(
               'div',
-              { className: 'dnk-rows' },
+              { className: 'dit-rows' },
               rows.length
                 ? rows.map((row) => {
                     const text =
@@ -510,11 +510,11 @@ window.__ModuleLoader__.load({
                     const muted = data.config?.muted.includes(row.id)
                     return h(
                       'div',
-                      { className: 'dnk-line', key: row.id },
+                      { className: 'dit-line', key: row.id },
                       h(
                         UI.Button,
                         {
-                          className: 'dnk-chat',
+                          className: 'dit-chat',
                           variant: 'ghost',
                           onClick: () => {
                             close()
@@ -539,11 +539,11 @@ window.__ModuleLoader__.load({
                       data.config ? button(muted ? '恢复提醒' : '静音', () => mute(row.id), true) : null,
                     )
                   })
-                : h('p', { className: 'dnk-empty' }, '这里暂时没有会话'),
+                : h('p', { className: 'dit-empty' }, '这里暂时没有会话'),
             ),
             h(
               'div',
-              { className: 'dnk-footer' },
+              { className: 'dit-footer' },
               h('small', null, data.status),
               h(
                 UI.Button,
@@ -565,17 +565,17 @@ window.__ModuleLoader__.load({
       function button(text, fn, small = false) {
         return h(
           UI.Button,
-          { variant: 'ghost', className: 'dnk-action', size: small ? 'sm' : 'md', onClick: fn },
+          { variant: 'ghost', className: 'dit-action', size: small ? 'sm' : 'md', onClick: fn },
           text,
         )
       }
       function line(label, detail, control, key = label) {
         return h(
           'div',
-          { className: 'dnk-line', key },
+          { className: 'dit-line', key },
           h(
             'div',
-            { className: 'dnk-text' },
+            { className: 'dit-text' },
             h('div', null, label),
             detail ? h('small', null, detail) : null,
           ),
@@ -585,9 +585,9 @@ window.__ModuleLoader__.load({
       function group(title, ...items) {
         return h(
           'section',
-          { className: 'dnk-section' },
+          { className: 'dit-section' },
           h('h3', null, title),
-          h('div', { className: 'dnk-card' }, ...items),
+          h('div', { className: 'dit-card' }, ...items),
         )
       }
       function Picker({ label, options, value, onChange }) {
@@ -597,7 +597,7 @@ window.__ModuleLoader__.load({
           anchor: h(
             UI.Button,
             {
-              className: 'dnk-action',
+              className: 'dit-action',
               variant: 'ghost',
               'aria-haspopup': 'menu',
               'aria-expanded': open,
@@ -670,7 +670,7 @@ window.__ModuleLoader__.load({
           )
         const integer = (key, min, max) =>
           h(UI.Input, {
-            className: 'dnk-number',
+            className: 'dit-number',
             type: 'number',
             'aria-label': labels[key],
             min,
@@ -691,7 +691,7 @@ window.__ModuleLoader__.load({
             null,
             h(
               'div',
-              { className: 'dnk-controls' },
+              { className: 'dit-controls' },
               select(key, {
                 complete: '落音 · 两声',
                 attention: '呼唤 · 三声',
@@ -715,9 +715,9 @@ window.__ModuleLoader__.load({
           : '在通用设置的“编辑快捷键”中搜索“活动中心”'
         return h(
           'div',
-          { className: 'dnk dnk-settings' },
+          { className: 'dit dit-settings' },
           style(),
-          h('header', { className: 'dnk-head' }, h('h2', null, '桌面通知'), button('活动中心', toggle)),
+          h('header', { className: 'dit-head' }, h('h2', null, '桌面通知'), button('活动中心', toggle)),
           error ? h('div', { role: 'alert' }, error) : null,
           group(
             '提醒时机',
@@ -785,11 +785,11 @@ window.__ModuleLoader__.load({
                   '使用本地时间，可跨午夜',
                   h(
                     'div',
-                    { className: 'dnk-controls' },
+                    { className: 'dit-controls' },
                     ...['start', 'end'].map((k) =>
                       h(UI.Input, {
                         key: k,
-                        className: 'dnk-time',
+                        className: 'dit-time',
                         type: 'time',
                         value: c[k],
                         'aria-label': labels[k],
@@ -847,41 +847,41 @@ window.__ModuleLoader__.load({
           'style',
           null,
           `
-          .dnk{box-sizing:border-box;min-width:0;color:var(--dsw-alias-label-primary);font:inherit;accent-color:var(--dsw-alias-brand-primary)}
-          .dnk-settings{display:flex;flex-direction:column;gap:28px;padding:8px 0;width:100%}
-          .dnk-head,.dnk-footer,.dnk-controls,.dnk-tabs,.dnk-line{display:flex;align-items:center;justify-content:space-between;gap:12px}
-          .dnk-head{margin-bottom:-4px}
-          .dnk h2,.dnk h3{font-weight:500;margin:0;color:inherit}
-          .dnk h2{font-size:18px;line-height:28px}
-          .dnk h3{font-size:13px;line-height:22px;margin-bottom:10px}
-          .dnk-card{padding:0 16px;border:.5px solid var(--dsw-alias-settings-card-stroke);border-radius:var(--dsw-radius-xl);background:var(--dsw-alias-settings-card-fill)}
-          .dnk-section,.dnk-card{min-width:0}
-          .dnk-line{padding:16px 0;gap:24px;font-size:14px;line-height:20px}
-          .dnk-line+.dnk-line{border-top:.5px solid var(--dsw-alias-border-l2)}
-          .dnk-text{min-width:0;flex:1;overflow-wrap:anywhere}
-          .dnk small{display:block;color:var(--dsw-alias-label-secondary);font-size:12px;line-height:18px}
-          .dnk-text small{margin-top:4px}
-          .dnk [role=alert]{color:var(--dsw-alias-label-error,#c3483c);font-size:13px;overflow-wrap:anywhere}
-          .dnk .dnk-action{flex:none;background:var(--dsw-alias-bg-module-platform);white-space:nowrap;gap:8px;min-width:82px}
-          .dnk .dnk-action:hover,.dnk-tabs button[aria-pressed=true]{background:var(--dsw-alias-interactive-bg-hover)}
-          .dnk .dnk-action:active{background:var(--dsw-alias-interactive-bg-active)}
-          .dnk .dnk-number{width:92px;flex:none}.dnk .dnk-time{width:120px;flex:none}
-          .dnk input[type=range]{width:132px}
-          .dnk-controls{flex-wrap:wrap;justify-content:flex-end;gap:8px}
-          .dnk-tabs{gap:4px;flex-wrap:wrap;justify-content:flex-start;margin-bottom:12px}
-          .dnk-tabs button[aria-pressed=true]{font-weight:500;color:var(--dsw-alias-brand-primary)}
-          .dnk-dialog.dnk-dialog{width:min(536px,100%)}
-          .dnk-rows{overflow:auto;max-height:50vh}
-          .dnk-rows .dnk-line{padding:6px 0}
-          .dnk .dnk-chat{display:flex;justify-content:start;flex:1;gap:10px;min-width:0;padding:8px;height:auto;text-align:left;overflow-wrap:anywhere}
-          .dnk-chat i{flex:none;width:8px;height:8px;border-radius:50%}
-          .dnk-empty{text-align:center;margin:0;padding:30px 0;color:var(--dsw-alias-label-secondary)}
-          .dnk-footer{margin-top:12px;padding-top:12px;border-top:.5px solid var(--dsw-alias-border-l2)}
-          @media(max-width:740px){.dnk-line{flex-wrap:wrap;gap:10px}.dnk-text{flex-basis:155px}.dnk-controls{justify-content:start}}
+          .dit{box-sizing:border-box;min-width:0;color:var(--dsw-alias-label-primary);font:inherit;accent-color:var(--dsw-alias-brand-primary)}
+          .dit-settings{display:flex;flex-direction:column;gap:28px;padding:8px 0;width:100%}
+          .dit-head,.dit-footer,.dit-controls,.dit-tabs,.dit-line{display:flex;align-items:center;justify-content:space-between;gap:12px}
+          .dit-head{margin-bottom:-4px}
+          .dit h2,.dit h3{font-weight:500;margin:0;color:inherit}
+          .dit h2{font-size:18px;line-height:28px}
+          .dit h3{font-size:13px;line-height:22px;margin-bottom:10px}
+          .dit-card{padding:0 16px;border:.5px solid var(--dsw-alias-settings-card-stroke);border-radius:var(--dsw-radius-xl);background:var(--dsw-alias-settings-card-fill)}
+          .dit-section,.dit-card{min-width:0}
+          .dit-line{padding:16px 0;gap:24px;font-size:14px;line-height:20px}
+          .dit-line+.dit-line{border-top:.5px solid var(--dsw-alias-border-l2)}
+          .dit-text{min-width:0;flex:1;overflow-wrap:anywhere}
+          .dit small{display:block;color:var(--dsw-alias-label-secondary);font-size:12px;line-height:18px}
+          .dit-text small{margin-top:4px}
+          .dit [role=alert]{color:var(--dsw-alias-label-error,#c3483c);font-size:13px;overflow-wrap:anywhere}
+          .dit .dit-action{flex:none;background:var(--dsw-alias-bg-module-platform);white-space:nowrap;gap:8px;min-width:82px}
+          .dit .dit-action:hover,.dit-tabs button[aria-pressed=true]{background:var(--dsw-alias-interactive-bg-hover)}
+          .dit .dit-action:active{background:var(--dsw-alias-interactive-bg-active)}
+          .dit .dit-number{width:92px;flex:none}.dit .dit-time{width:120px;flex:none}
+          .dit input[type=range]{width:132px}
+          .dit-controls{flex-wrap:wrap;justify-content:flex-end;gap:8px}
+          .dit-tabs{gap:4px;flex-wrap:wrap;justify-content:flex-start;margin-bottom:12px}
+          .dit-tabs button[aria-pressed=true]{font-weight:500;color:var(--dsw-alias-brand-primary)}
+          .dit-dialog.dit-dialog{width:min(536px,100%)}
+          .dit-rows{overflow:auto;max-height:50vh}
+          .dit-rows .dit-line{padding:6px 0}
+          .dit .dit-chat{display:flex;justify-content:start;flex:1;gap:10px;min-width:0;padding:8px;height:auto;text-align:left;overflow-wrap:anywhere}
+          .dit-chat i{flex:none;width:8px;height:8px;border-radius:50%}
+          .dit-empty{text-align:center;margin:0;padding:30px 0;color:var(--dsw-alias-label-secondary)}
+          .dit-footer{margin-top:12px;padding-top:12px;border-top:.5px solid var(--dsw-alias-border-l2)}
+          @media(max-width:740px){.dit-line{flex-wrap:wrap;gap:10px}.dit-text{flex-basis:155px}.dit-controls{justify-content:start}}
         `,
         )
       }
     }
-    return { name: 'dsh-notify-kit', inject, apply }
+    return { name: 'dsh-interactive-toast', inject, apply }
   },
 })

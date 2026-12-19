@@ -1,9 +1,21 @@
 {
-  "name": "dsh-notify-kit",
-  "version": "0.2.0",
-  "description": "Windows native notifications, replies and a conversation activity center for DeepSeek Harness",
-  "private": true,
+  "name": "dsh-interactive-toast",
+  "version": "0.3.0",
+  "description": "Interactive Windows notifications for DeepSeek Harness, with inline replies, questions and approval actions",
+  "author": "Hungry-M",
   "license": "MIT",
+  "private": true,
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Hungry-M/dsh-interactive-toast.git"
+  },
+  "keywords": [
+    "deepseek-harness",
+    "dsh",
+    "windows",
+    "toast",
+    "notifications"
+  ],
   "type": "module",
   "engines": {
     "node": ">=22",
@@ -20,14 +32,28 @@
     "client.js",
     "index.js",
     "cordis.patch.yml",
-    "lib",
-    "native",
-    "scripts",
-    "test",
-    "sounds",
-    "REFERENCES.md",
+    "lib/audio.js",
+    "lib/content.js",
+    "lib/coordinator.js",
+    "lib/windows.js",
+    "native/Activation.cs",
+    "native/Bridge.cs",
+    "native/Shell.cs",
+    "scripts/native-check.js",
+    "scripts/tones.js",
+    "test/client.test.js",
+    "test/notify.test.js",
+    "test/identity.test.js",
+    "sounds/complete.wav",
+    "sounds/attention.wav",
     "README.md",
-    "LICENSE"
+    "LICENSE",
+    "REFERENCES.md",
+    "CHANGELOG.md",
+    "CONTRIBUTING.md",
+    "SECURITY.md",
+    "PRIVACY.md",
+    "THIRD_PARTY_NOTICES.md"
   ],
   "dsh": {
     "bundle": {

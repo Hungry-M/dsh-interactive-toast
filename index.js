@@ -6,12 +6,15 @@ import { settings, validId } from './lib/content.js'
 import { saveWave } from './lib/audio.js'
 import { windows } from './lib/windows.js'
 
-export const name = 'dsh-notify-kit'
+export const name = 'dsh-interactive-toast'
 export const inject = ['connection', 'webServer']
-const channel = '/dsh-notify-kit'
+const channel = '/' + name
 export function apply(ctx) {
   if (process.platform !== 'win32') return
-  const dir = join(process.env.LOCALAPPDATA || join(homedir(), 'AppData', 'Local'), 'DSH Notify Kit')
+  const dir = join(
+    process.env.LOCALAPPDATA || join(homedir(), 'AppData', 'Local'),
+    'DSH Interactive Toast',
+  )
   const path = join(dir, 'preferences.json')
   let config = {},
     status = '等待 DSH 窗口连接'
@@ -120,7 +123,14 @@ export function apply(ctx) {
     } catch (e) {
       return {
         ok: false,
-        error: { code: 'notify/error', message: String(e.message).slice(0, 180), details: {} },
+        error: {
+          code: 'interactive-toast/error',
+          message:
+            e?.code || e?.path
+              ? '通知操作失败，请检查本机文件访问权限'
+              : String(e.message).slice(0, 180),
+          details: {},
+        },
       }
     }
   })

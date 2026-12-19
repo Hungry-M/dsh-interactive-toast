@@ -68,7 +68,7 @@ function client(pending, conflict = false) {
     connection: {
       rpc: {
         async call(channel, cmd, payload) {
-          assert.equal(channel, '/dsh-notify-kit')
+          assert.equal(channel, '/dsh-interactive-toast')
           if (cmd === 'listen')
             return new Promise((end) => {
               wake = (msg) => end({ ok: true, value: msg })
@@ -171,7 +171,7 @@ test('activity command uses the DSH registry and respects modal ownership', asyn
     collision.stop()
   })
   await pause(150)
-  const key = 'notifyKit.activity'
+  const key = 'interactiveToast.activity'
   const command = ok.commands.get(key)
   assert.equal(command.defaults['desktop:windows'].code, 'KeyU')
   assert.equal(command.defaults['desktop:windows'].modifiers.join('+'), 'control+alt')

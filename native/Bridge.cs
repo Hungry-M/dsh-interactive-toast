@@ -11,7 +11,7 @@ using System.Web.Script.Serialization;
 using Windows.Data.Xml.Dom;
 using Windows.UI.Notifications;
 
-namespace NotifyKit {
+namespace InteractiveToast {
   public class Row {
     public string id,title;
     public bool waiting,unread,running,failed,pinned,muted;
@@ -27,7 +27,7 @@ namespace NotifyKit {
     static readonly Encoding Utf8=new UTF8Encoding(false);
     static readonly StreamWriter Out=new StreamWriter(Console.OpenStandardOutput(),Utf8){AutoFlush=true};
     static readonly StreamReader In=new StreamReader(Console.OpenStandardInput(),Utf8);
-    const string Group="notify-kit";
+    const string Group="InteractiveToast";
     static Shell shell;
     static Control ui;
     static ToastNotifier notifier;
@@ -49,7 +49,7 @@ namespace NotifyKit {
     static void Post(Action fn) {
       try {
         if(ui!=null && ui.IsHandleCreated) ui.BeginInvoke((MethodInvoker)delegate {
-          try {fn();} catch(Exception e) {Status("Windows 处理失败 · "+e.Message);}
+          try {fn();} catch(Exception e) {Status("Windows 处理失败 · 0x"+e.HResult.ToString("X8"));}
         });
       } catch(InvalidOperationException) {}
     }
@@ -114,11 +114,11 @@ namespace NotifyKit {
       if(data.op!="show")return;
       if(!String.IsNullOrEmpty(data.wave))buffers[data.sound]=Convert.FromBase64String(data.wave);
       if(notifier==null || notifier.Setting!=NotificationSetting.Enabled) {
-        Status("请在 Windows 通知设置中启用 DSH Notify Kit");
+        Status("请在 Windows 通知设置中启用 DSH Interactive Toast");
         return;
       }
       var toast=Parse(data);
-      toast.Failed+=(sender,failure)=>Status("Windows 未显示通知 · "+failure.ErrorCode.Message);
+      toast.Failed+=(sender,failure)=>Status("Windows 未显示通知 · 0x"+failure.ErrorCode.HResult.ToString("X8"));
       notifier.Show(toast);
       if(data.countdown>0)Countdown(data.token,data.countdown);
       if(data.flash) shell.Flash(true);
@@ -138,7 +138,7 @@ namespace NotifyKit {
           var msg=reader.Deserialize<Packet>(line);
           if(msg!=null) Post(()=>Dispatch(msg));
         }
-      } catch(Exception e) {Status("输入连接中断 · "+e.Message);}
+      } catch(Exception e) {Status("输入连接中断 · 0x"+e.HResult.ToString("X8"));}
       finally { Post(()=>Application.ExitThread()); }
     }
     // This path creates in-memory WinRT objects without displaying anything or registering an identity.
@@ -166,8 +166,8 @@ namespace NotifyKit {
           return 0;
         }
         bool created;
-        using(var singleton=new Mutex(true,@"Local\DSH.NotifyKit.E7E668C4",out created)) {
-          if(!created){Status("已有运行中的 DSH Notify Kit");return 4;}
+        using(var singleton=new Mutex(true,@"Local\DSH.InteractiveToast.47EF39E9",out created)) {
+          if(!created){Status("已有运行中的 DSH Interactive Toast");return 4;}
           if(args.Length==1 && args[0]=="--cleanup"){Identity.Cleanup();return 0;}
           if(args.Length!=2 || args[0]!="--host")return 2;
           Application.EnableVisualStyles();
@@ -187,7 +187,7 @@ namespace NotifyKit {
           }
         }
         return 0;
-      } catch(Exception e) {Status("Windows 通知异常 · "+e.Message);return 1;}
+      } catch(Exception e) {Status("Windows 通知异常 · 0x"+e.HResult.ToString("X8"));return 1;}
     }
   }
 }

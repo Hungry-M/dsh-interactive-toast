@@ -6,7 +6,7 @@ using System.Linq;
 using System.Diagnostics;
 using System.Windows.Forms;
 
-namespace NotifyKit {
+namespace InteractiveToast {
   [ComImport,Guid("EA1AFB91-9E28-4B86-90E9-9E9F8A5EEFAF"),InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
   interface ITaskbarList3 {
     void HrInit();void AddTab();void DeleteTab();void ActivateTab();void SetActiveAlt();
@@ -39,7 +39,7 @@ namespace NotifyKit {
     public Shell(int owner) {
       parent=owner;
       using(var self=Process.GetCurrentProcess()) sessionId=self.SessionId;
-      tray.Text="DSH Notify Kit";
+      tray.Text="DSH Interactive Toast";
       tray.MouseClick+=(s,e)=>{if(e.Button==MouseButtons.Left) Open(null);};
       blink.Tick+=(s,e)=>{bright=!bright;tray.Icon=bright?icon:Dim();};
     }
@@ -148,7 +148,7 @@ namespace NotifyKit {
         if(old!=null)old.Dispose();
         lastWindow=hwnd;lastCount=packet.count;lastWait=waiting;
       }
-      var tip="DSH · 待操作 "+packet.waiting+" · 共 "+packet.total+" 个会话需查看";
+      var tip="DSH Interactive Toast · 待操作 "+packet.waiting+" · 共 "+packet.total+" 个会话需查看";
       foreach(var row in packet.items.Where(r=>!r.muted&&(r.unread||r.waiting)).OrderByDescending(r=>r.waiting).Take(2))
         tip+="\n"+(row.waiting?"• ":"· ")+Shorten(row.title,16);
       tray.Text=Shorten(tip,63);

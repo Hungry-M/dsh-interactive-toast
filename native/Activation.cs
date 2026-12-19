@@ -4,7 +4,7 @@ using System.Runtime.InteropServices;
 using System.Runtime.InteropServices.ComTypes;
 using Microsoft.Win32;
 
-namespace NotifyKit {
+namespace InteractiveToast {
   // Windows SDK notificationactivationcallback.h. Read the input pairs only for our text box.
   [ComVisible(true), Guid("53E31837-6600-4A81-9395-75CFFE746F94"),
    InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
@@ -12,7 +12,7 @@ namespace NotifyKit {
     void Activate([MarshalAs(UnmanagedType.LPWStr)]string appId,
       [MarshalAs(UnmanagedType.LPWStr)]string args, IntPtr data, uint count);
   }
-  [ComVisible(true), Guid("E7E668C4-591F-42A9-B46F-48CE25C85B0B"), ClassInterface(ClassInterfaceType.None)]
+  [ComVisible(true), Guid("47EF39E9-D62A-434F-AC10-683BD7288A02"), ClassInterface(ClassInterfaceType.None)]
   public sealed class Activation : INotificationActivationCallback {
     public void Activate(string appId,string args,IntPtr data,uint count) {
       if(appId!=Identity.Id || String.IsNullOrEmpty(args) || count>5) return;
@@ -51,13 +51,13 @@ namespace NotifyKit {
   }
 
   sealed class Identity : IDisposable {
-    public const string Id="Dsh.NotifyKit.Desktop";
+    public const string Id="Dsh.InteractiveToast.Desktop";
     static readonly Guid Cls=typeof(Activation).GUID;
     static readonly string RegApp=@"Software\Classes\AppUserModelId\"+Id;
     static readonly string RegCom=@"Software\Classes\CLSID\"+Cls.ToString("B");
-    static readonly string Link=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Programs),"DSH Notify Kit.lnk");
+    static readonly string Link=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Programs),"DSH Interactive Toast.lnk");
     static readonly string Exe=System.Windows.Forms.Application.ExecutablePath;
-    static readonly string Marker="NotifyKitOwner";
+    static readonly string Marker="InteractiveToastOwner";
     readonly RegistrationServices service=new RegistrationServices();
     int cookie=-1;
     static void Put(IPropertyStore store,uint id,ushort vt,IntPtr pointer) {
@@ -72,7 +72,7 @@ namespace NotifyKit {
         var link=(IShellLinkW)obj;
         link.SetPath(Exe);
         link.SetArguments("--open");
-        link.SetDescription("DSH Notify Kit");
+        link.SetDescription("DSH Interactive Toast");
         var store=(IPropertyStore)obj;
         Put(store,5,31,Marshal.StringToCoTaskMemUni(Id));
         var mem=Marshal.AllocCoTaskMem(16);
@@ -99,7 +99,7 @@ namespace NotifyKit {
       }
       using(var app=Registry.CurrentUser.CreateSubKey(RegApp)) {
         app.SetValue(Marker,Exe);
-        app.SetValue("DisplayName","DSH Notify Kit");
+        app.SetValue("DisplayName","DSH Interactive Toast");
         app.SetValue("CustomActivator",Cls.ToString("B"));
         app.SetValue("ShowInSettings",1,RegistryValueKind.DWord);
       }
@@ -117,7 +117,7 @@ namespace NotifyKit {
     }
     public void Dispose() {
       if(cookie>=0) service.UnregisterTypeForComClients(cookie);
-      try { Cleanup(); } catch(Exception e) {Bridge.Status("通知身份清理失败 · "+e.Message);}
+      try { Cleanup(); } catch(Exception e) {Bridge.Status("通知身份清理失败 · 0x"+e.HResult.ToString("X8"));}
     }
   }
 }
