@@ -73,8 +73,7 @@ export function apply(ctx) {
   }
   ctx.connection.rpc.handle(channel, async (method, data, signal, peer) => {
     try {
-      if (peer?.principal?.kind !== 'owner' || !validId(data?.client))
-        throw Error('dit:ownerOnly')
+      if (peer?.principal?.kind !== 'owner' || !validId(data?.client)) throw Error('dit:ownerOnly')
       signal.throwIfAborted()
       let value
       switch (method) {
@@ -92,8 +91,9 @@ export function apply(ctx) {
           renameSync(path + '.tmp', path)
           for (const [id, card] of core.cards) {
             const disabled = card.waiting
-              ? (card.kind === 'approval' ? !next.permissions : !next.questions) ||
-                (!next.interactive && card.buttons.length)
+              ? card.kind === 'approval'
+                ? !next.permissions || (!next.interactive && card.buttons.length)
+                : !next.questions
               : next.mode === 'off' || (!next.reply && card.input) || (!next.context && card.context)
             if (
               next.muted.includes(id) ||
@@ -125,10 +125,7 @@ export function apply(ctx) {
         ok: false,
         error: {
           code: 'interactive-toast/error',
-          message:
-            e?.code || e?.path
-              ? 'dit:noAccess'
-              : String(e.message).slice(0, 180),
+          message: e?.code || e?.path ? 'dit:noAccess' : String(e.message).slice(0, 180),
           details: {},
         },
       }

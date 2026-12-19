@@ -6,7 +6,7 @@ DSH Interactive Toast 以独立仓库开发，按 DeepSeek Harness 的公开接�
 
 | 项目与版本 | 采用的设计 | 本仓库的实现 |
 | --- | --- | --- |
-| [Jae1010 / dsh-session-toast-notification 1.1.12](https://github.com/Jae1010/dsh-session-toast-notification/tree/53fe401608cac43cd3903fe52e820701097170ce) | 按会话静音、通知内答题和授权、托盘查漏 | `client.js` 读取 DSH 当前请求，`lib/content.js` 生成选项。独立托盘悬停预览至多两个标题，右键查看分组列表。 |
+| [Jae1010 / dsh-session-toast-notification 1.1.12](https://github.com/Jae1010/dsh-session-toast-notification/tree/53fe401608cac43cd3903fe52e820701097170ce) | 按会话静音、通知内授权、托盘查漏 | `client.js` 读取 DSH 当前请求，`lib/content.js` 生成审批按钮。独立托盘悬停预览至多两个标题，右键查看分组列表。 |
 | [KeS1Ke / @kesike/reminder-dsh 0.2.7](https://github.com/KeS1Ke/reminder-dsh/blob/44cda188a963921f02baaf3dc8a4e182fabfbebe/README.zh-CN.md) | 完成后直接续聊、Windows 原生激活、可独立使用角标 | `native/Activation.cs` 接收按钮和文字，`lib/coordinator.js` 核对通知与会话。完成预览只取末条助手消息的开头。 |
 | [game25011 / dsh-notify-lite 0.6.1](https://github.com/game25011/dsh-notify-lite/tree/04c595c55e98a27a40a6c42666547ba26fa4cab4) | 主会话去重、前台避让、连续目标合并、通知倒计时 | `lib/coordinator.js` 合并未读与待办，`native/Bridge.cs` 在开启自动清除时更新原生进度条。 |
 | [ahian-lee / @ahian-lee/dsh-attention-notifier 0.5.1](https://github.com/ahian-lee/dsh-attention-notifier/tree/ed38d802a9253bff8c233e2bad08dc409691cc86) | 完成和等待操作使用不同声音、任务栏闪烁与数字角标 | `scripts/tones.js` 合成两段原创 WAV，`native/Shell.cs` 用 FlashWindowEx 和 ITaskbarList3 控制任务栏。 |
@@ -15,8 +15,8 @@ DSH Interactive Toast 以独立仓库开发，按 DeepSeek Harness 的公开接�
 
 [OpenAI 桌面通知与活动视图](https://learn.chatgpt.com/docs/notifications?surface=app)介绍了每轮完成、等待权限、等待回答三类开关，以及 Windows 的 Ctrl+Alt+U。下列对照说明记录了本项目设计时参考的交互行为。
 
-- **事件和输入分开理解。** 一轮完成可以同时显示正文、支持点击返回和输入下一条消息。权限请求可用按钮决定。等待输入也可以只提供跳转，让用户在完整会话里作答。按交互看，有阅读、按钮选择、文本输入与点按跳转，几种形式可以组合。
-- **普通完成通知使用末条助手消息。** 常规路径读取 `lastAgentMessage`，特定结果就绪、定时任务等路径可有专用文案或摘要，无正文时也有通用文案。横幅可见的字数受系统布局影响。DSH Interactive Toast 0.3.2 在本地清理常见 Markdown 后，默认把可用正文交给系统排版。传输过长时按转义后的 XML 大小缩减，预算设为 5000 字节。160 字仅用于可选的固定长度模式。
+- **事件和输入分开理解。** 一轮完成可以同时显示正文、支持点击返回和输入下一条消息。权限请求可用按钮决定。需要用户回答时，点提醒回到会话作答。按交互看，有阅读、按钮选择、文本输入与点按跳转，几种形式可以组合。
+- **普通完成通知使用末条助手消息。** 常规路径读取 `lastAgentMessage`，特定结果就绪、定时任务等路径可有专用文案或摘要，无正文时也有通用文案。横幅可见的字数受系统布局影响。DSH Interactive Toast 0.3.3 在本地清理常见 Markdown 后，默认把可用正文交给系统排版。传输过长时按转义后的 XML 大小缩减，预算设为 5000 字节。160 字仅用于可选的固定长度模式。
 - **应用内与系统表面。** 活动中心、托盘菜单和角标各有自己的显示位置。DSH 的标准授权请求只提供本次允许和拒绝两种答复。需要审阅计划或决定持久权限时，插件打开原会话。
 - **声音。** 本项目的两段内置提示音为 48 kHz、16 位、双声道 PCM WAV，由本项目的合成器生成。仓库不含 Codex 的音频、图标或程序文件。
 
@@ -24,11 +24,11 @@ DSH Interactive Toast 以独立仓库开发，按 DeepSeek Harness 的公开接�
 
 - [Windows 横幅文本布局](https://learn.microsoft.com/en-us/windows/apps/develop/notifications/app-notifications/app-notifications-content?tabs=appsdk)及[通知 XML 大小](https://learn.microsoft.com/en-us/windows/apps/develop/notifications/app-notifications/app-notifications-headers)。Codex 桌面端的普通完成通知的处理路径包括清理 Markdown 和合并空白，随后将正文交给 Electron。用户可见的截断位置由布局决定。
 - [Codex 的同步提问工具](https://github.com/openai/codex/blob/8aedba0c4f5e0f52abb8e49388d9cc8b1f84ec1e/codex-rs/core/src/tools/handlers/request_user_input_spec.rs)要求非空选项并支持补充自由输入。桌面异步问题卡可接收纯文本。普通完成通知中的 Reply 发送下一条聊天消息。命令和文件改动请求可显示本次允许、本会话允许或拒绝，范围权限和提问通知点击后回会话。
-- [DSH 提问工具](https://github.com/deepseek-ai/deepseek-harness/blob/9e7a0955611d0ce6ad198b8b750cbb90ee1d120b/packages/interaction/tool-ask-user/README.zh.md)与[问题协议](https://github.com/deepseek-ai/deepseek-harness/blob/9e7a0955611d0ce6ad198b8b750cbb90ee1d120b/packages/interaction/user-questions/README.zh.md)允许无选项、单选、多选和多题。插件把回答交给当前问题对象，完成通知的回复则走新消息接口。
+- [DSH 提问工具](https://github.com/deepseek-ai/deepseek-harness/blob/9e7a0955611d0ce6ad198b8b750cbb90ee1d120b/packages/interaction/tool-ask-user/README.zh.md)与[问题协议](https://github.com/deepseek-ai/deepseek-harness/blob/9e7a0955611d0ce6ad198b8b750cbb90ee1d120b/packages/interaction/user-questions/README.zh.md)允许无选项、单选、多选和多题。这些问题均在原会话内作答。结构化权限请求仍按 DSH 的授权语义单独处理。
 - [DSH 的自动审查](https://github.com/deepseek-ai/deepseek-harness/blob/9e7a0955611d0ce6ad198b8b750cbb90ee1d120b/packages/experimental/auto-review/README.zh.md)在审查结果需要人工接手、且策略允许时发出审批请求。插件只处理仍可作答的请求，不改变审批策略。
 - [DSH 快捷键](https://github.com/deepseek-ai/deepseek-harness/blob/9e7a0955611d0ce6ad198b8b750cbb90ee1d120b/packages/client/shortcuts/README.zh.md)负责 `interactiveToast.activity` 的录制、校验和持久化。界面调用 [DSH UI 组件](https://github.com/deepseek-ai/deepseek-harness/tree/9e7a0955611d0ce6ad198b8b750cbb90ee1d120b/packages/client/ui-primitives)中的 Switch、Button、Input、Menu、ShortcutKeys 和 Modal，布局使用宿主主题变量。
 
-- **仅提醒的提问通知。** 参考 Codex 显示会话名、通用提问文案和 Close 按钮的样式。插件对不适合在横幅答复的普通提问使用该样式。关闭按钮由 Windows 处理，点击正文使用插件的回跳路径。
+- **提问通知。** 对照 Windows 上 Codex 桌面版的异步提问提醒，即使会话内有四个选项，横幅也只显示会话名、通用提示和关闭按钮。英文使用 “Your assistant has a question” 和 “Close”。中文使用“你的助手想问你一个问题”和“关闭”。插件由 Windows 处理关闭，点击正文回到 DSH 原会话。
 
 ## 接口与许可
 

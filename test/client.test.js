@@ -206,17 +206,44 @@ test('DSH browser bridge', async (t) => {
   assert.deepEqual(grants, ['allowed-once'])
   assert.deepEqual(stale.actions, ['abc'])
   assert.deepEqual(complex.actions, ['abc'])
-  assert.equal(answers[0].answers[0].selected[0], 'B')
-  assert.equal(answers[1].answers[0].custom, '键入答案')
+  for (const view of [question, draft, complex]) {
+    const pending = view.snapshot().rows[0].pending
+    assert.deepEqual(Object.keys(pending).sort(), ['key', 'kind'])
+    assert.equal(pending.kind, 'question')
+    assert.deepEqual(view.actions, ['abc'])
+    assert.equal(view.prompts.length, 0)
+  }
+  assert.equal(answers.length, 0)
   assert.equal(conversation.prompts[0].sessionId, 'abc')
   assert.equal(conversation.prompts[0].mode, 'queue')
   assert.equal(conversation.prompts[0].content[0].text, '继续')
   await allowed.respond('allow')
-  assert.equal(answers[2].answers[0].selected[0], 'B')
+  assert.equal(answers[0].answers[0].selected[0], 'B')
   await persistent.respond('allow')
   assert.deepEqual(persistent.actions, ['abc'])
-  assert.equal(answers.length, 3)
+  assert.equal(answers.length, 1)
 })
+test('ordinary question prompts never leave the client or accept legacy actions', async (t) => {
+  const answers = []
+  const view = client({
+    kind: 'question',
+    questions: [
+      { id: 'q1', question: 'private', options: [{ label: 'hidden' }] },
+      { id: 'q2', question: 'second' },
+    ],
+    answer: (v) => answers.push(v),
+  })
+  t.after(view.stop)
+  await pause(145)
+  assert.doesNotMatch(JSON.stringify(view.snapshot()), /private|hidden|second/)
+  for (const action of ['choice', 'answer', 'reply', 'allow', 'deny', 'open']) {
+    await view.respond(action, { index: 0, text: 'test' })
+  }
+  assert.equal(answers.length, 0)
+  assert.equal(view.prompts.length, 0)
+  assert.equal(view.actions.length, 6)
+})
+
 test('activity command uses the DSH registry and respects modal ownership', async (t) => {
   const ok = client(),
     collision = client(undefined, true)

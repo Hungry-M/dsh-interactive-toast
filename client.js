@@ -38,59 +38,33 @@ window.__ModuleLoader__.load({
           direct: !!reason && text.length <= 120 && p.answerable === true,
         }
       }
-      const qs = p.questions
-      if (!qs?.length || p.review) return null
-      const q = qs[0],
-        labels = (q.options || []).map((o) => o.label)
-      const display = q.intent?.display
-      let text =
-        (qs.length > 1 ? (en ? qs.length + ' questions · ' : '共 ' + qs.length + ' 题 · ') : '') +
-        (local(display?.question) || q.question || q.header || (en ? 'Open the chat' : '请查看会话'))
-      const kind =
-        q.intent?.kind === 'approval'
-          ? 'approval'
-          : p.kind === 'plan-review'
-            ? 'plan-review'
-            : 'question'
-      if (kind === 'approval') {
-        const scope = local(display?.detail) || q.detail
-        text = [q.intent.subject?.name, text, scope].filter(Boolean).join(' · ')
-        const { approve, reject } = q.intent
-        // Remembered variants are intentionally never selected.
-        const direct =
-          qs.length === 1 &&
-          !q.multiSelect &&
-          text.length <= 120 &&
-          typeof q.id === 'string' &&
-          !!approve &&
-          !!reject &&
-          approve !== reject &&
-          labels.includes(approve) &&
-          labels.includes(reject) &&
-          !q.intent.remember &&
-          !(q.options || []).some((o) => o.description)
-        return { key, kind, text, direct, structured: true }
-      }
-      if (kind === 'question' && qs.length === 1 && q.options?.some((o) => o.description)) {
-        text +=
-          ' · ' +
-          q.options
-            .map((o) =>
-              o.description ? o.label + (en ? ' (' : '（') + o.description + (en ? ')' : '）') : o.label,
-            )
-            .join(' / ')
-      }
+      if (p.review) return null
+      const qs = p.questions || []
+      const q = qs[0]
+      const plan = p.kind === 'plan-review'
+      const permission = p.kind === 'question' && qs.length === 1 && q?.intent?.kind === 'approval'
+      // Ordinary answers belong to DSH. Leave the prompt and all options inside the chat.
+      if (!permission && !plan) return p.kind === 'question' ? { key, kind: 'question' } : null
+      const display = q?.intent?.display
+      const text =
+        local(display?.question) || q?.question || q?.header || (en ? 'Open the chat' : '请查看会话')
+      if (plan) return { key, kind: 'plan-review', text }
+      const scope = local(display?.detail) || q.detail
+      const description = [q.intent.subject?.name, text, scope].filter(Boolean).join(' · ')
+      const { approve, reject } = q.intent
+      const labels = (q.options || []).map((o) => o.label)
       const direct =
-        kind === 'question' &&
-        !q.intent &&
         !q.multiSelect &&
-        qs.length === 1 &&
-        !q.detail &&
-        labels.length <= 4 &&
-        labels.every((l) => typeof l === 'string' && l.length <= 22 && !/[\r\n]/.test(l)) &&
-        new Set(labels).size === labels.length &&
-        typeof q.id === 'string'
-      return { key, kind, text, direct, options: direct ? labels : [] }
+        description.length <= 120 &&
+        typeof q.id === 'string' &&
+        !!approve &&
+        !!reject &&
+        approve !== reject &&
+        labels.includes(approve) &&
+        labels.includes(reject) &&
+        !q.intent.remember &&
+        !(q.options || []).some((o) => o.description)
+      return { key, kind: 'approval', text: description, direct, structured: true }
     }
     async function resolve(ctx, keys, msg) {
       if (!msg.id) return
@@ -117,32 +91,21 @@ window.__ModuleLoader__.load({
         return
       }
       if (
+        (msg.action !== 'allow' && msg.action !== 'deny') ||
         !p ||
         !keys.has(p) ||
         keys.get(p) !== msg.key ||
         !present(p, msg.key, currentLanguage(ctx))?.direct
       )
         return open()
-      if (
-        p.kind === 'approval' &&
-        (msg.action === 'allow' || msg.action === 'deny') &&
-        p.answerable === true
-      ) {
+      if (p.kind === 'approval' && p.answerable === true) {
         await p.answer(msg.action === 'allow' ? 'allowed-once' : 'rejected')
         return
       }
       const q = p.questions?.[0]
-      if (p.kind !== 'question' || !q || p.snapshot?.().closed) return open()
-      if (q.intent?.kind === 'approval') {
-        if (msg.action !== 'allow' && msg.action !== 'deny') return open()
-        const choice = msg.action === 'allow' ? q.intent.approve : q.intent.reject
-        return p.answer({ answers: [{ id: q.id, selected: [choice] }] })
-      }
-      const choice = msg.action === 'choice' ? q.options?.[msg.index]?.label : null
-      if (choice) return p.answer({ answers: [{ id: q.id, selected: [choice] }] })
-      if (msg.action === 'answer' && !q.options?.length && msg.text)
-        return p.answer({ answers: [{ id: q.id, selected: [], custom: msg.text }] })
-      return open()
+      if (p.kind !== 'question' || q?.intent?.kind !== 'approval' || p.snapshot?.().closed) return open()
+      const choice = msg.action === 'allow' ? q.intent.approve : q.intent.reject
+      return p.answer({ answers: [{ id: q.id, selected: [choice] }] })
     }
 
     // Import once. The bridge only receives short PCM, never a caller-supplied path or codec.
@@ -251,7 +214,10 @@ window.__ModuleLoader__.load({
         'Notify me when a tool or a permission review needs a decision',
       ],
       questions: ['提问与计划审阅', 'Questions and plan reviews'],
-      questionsNote: ['正在查看对应会话时不提醒', 'Skip the chat I am viewing'],
+      questionsNote: [
+        '点击通知回到会话作答或审阅。正在查看该会话时不提醒。',
+        'Open the chat to answer or review. No alert while viewing that chat.',
+      ],
       banner: ['系统横幅', 'Windows banners'],
       naturalNote: ['按 Windows 横幅的可用宽度和行数显示', 'Let Windows fit the preview to the banner'],
       lockScreen: ['通知可能出现在锁屏上', 'Notifications may appear on the lock screen'],
@@ -263,10 +229,10 @@ window.__ModuleLoader__.load({
       contextNote: ['仅显示最后一级文件夹名', 'Show only the final folder name'],
       reply: ['完成后允许直接回复', 'Reply from completion notifications'],
       replyNote: ['向原会话发送新消息，开始下一轮', 'Start a new turn in the original chat'],
-      interactive: ['允许在通知中回答或审批', 'Answer or approve from notifications'],
+      interactive: ['允许在通知中审批', 'Approve or reject from notifications'],
       interactiveNote: [
-        '单选、填空或本次授权。多题、计划和长期授权回到会话处理。',
-        'Answer a short question or decide once. Open the chat for multiple questions, plans or lasting permissions.',
+        '可允许一次或拒绝。长期授权需回到会话确认。',
+        'Allow once or reject. Review lasting permissions in the chat.',
       ],
       seconds: ['自动清除（秒）', 'Clear after (seconds)'],
       clearNote: [

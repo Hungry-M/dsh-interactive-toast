@@ -53,7 +53,7 @@ function rig(cfg = {}) {
 const q = { kind: 'question', key: 'q1', direct: true, text: '选择一个', options: ['一个', '两个'] }
 const approval = { kind: 'approval', key: 'p1', direct: true, text: '工具请求确认' }
 
-test('complex questions use a Windows-only dismiss action and keep the DSH request pending', () => {
+test('questions use a Windows-only dismiss action and keep the DSH request pending', () => {
   const { core, sync, click, actions, packets } = rig()
   const pending = { ...q, direct: false, text: 'answer only in DSH' }
   const rows = [{ id, title: 'Project', pending }]
@@ -69,22 +69,20 @@ test('complex questions use a Windows-only dismiss action and keep the DSH reque
   assert.equal(actions.length, 0)
   sync(rows)
   assert.equal(packets.filter((x) => x.op === 'show').length, 1)
-  assert.equal(core.view.rows[0].pending.key, q.key)
+  assert.deepEqual(core.view.rows[0].pending, { kind: 'question', key: q.key })
   click('open')
   assert.equal(actions[0][0].action, 'open')
 })
-test('English toasts distinguish replies, input, choices, approvals and private reminders', () => {
+test('English toasts distinguish replies, approvals and question reminders', () => {
   const cfg = settings()
   const render = (card) => toast({ ...card, token: 'test' })
   const reply = render(completion('Notes', 'completed', '原文', cfg, 'en'))
   assert.match(reply, /placeHolderContent="Reply to DeepSeek"/)
   assert.match(reply, /原文/)
-  assert.match(render(requestCard('Notes', { ...q, options: [] }, cfg, 'en')), /Type your answer/)
-  assert.match(render(requestCard('Notes', q, cfg, 'en')), /content="两个"/)
   assert.match(render(requestCard('Notes', approval, cfg, 'en')), /Allow once/)
-  for (const opts of [{ body: 'title' }, { interactive: false }]) {
+  for (const opts of [{}, { body: 'title' }, { interactive: false }]) {
     const xml = render(requestCard('Notes', q, settings(opts), 'en'))
-    assert.match(xml, /Your assistant has a question for you/)
+    assert.match(xml, /<text>Notes<\/text><text>Your assistant has a question<\/text>/)
     assert.match(xml, /content="Close"/)
     assert.doesNotMatch(xml, /选择一个|<input|content="两个"/)
   }
@@ -99,7 +97,7 @@ test('a live locale switch changes future cards and tray state without replaying
   assert.equal(packets.at(-1).lang, 'zh')
   assert.equal(packets.filter((p) => p.op === 'show').length, 1)
   core.preview(true)
-  assert.match(packets.at(-1).xml, /等你回答/)
+  assert.match(packets.at(-1).xml, /你的助手想问你一个问题/)
 })
 test('only public text, never reasoning or arguments', () => {
   assert.equal(
@@ -128,15 +126,71 @@ test('toast XML budget covers escaping, Unicode clusters and the quick reply fie
   const xml = toast({ ...card, token: 'test', countdown: 90, context: '目录' })
   assert.ok(Buffer.byteLength(xml) <= 5000)
   assert.match(xml, /(&lt;|&amp;|👩‍💻)…<\/text>/)
-  assert.match(xml, /placeHolderContent="回复DeepSeek"/)
+  assert.match(xml, /placeHolderContent="回复 DeepSeek"/)
   assert.match(xml, /<\/toast>$/)
 })
-test('question input and conversation reply route to different actions', () => {
-  const form = requestCard('标题', { ...q, options: [] }, settings())
-  const reply = completion('标题', 'completed', '正文', settings())
-  assert.equal(form.buttons[0].action, 'answer')
-  assert.equal(reply.buttons[0].action, 'reply')
-  assert.notEqual(form.input, reply.input)
+test('all ordinary questions carry the same title, reminder and system dismiss button', () => {
+  for (const [lang, body, close] of [
+    ['zh', '你的助手想问你一个问题', '关闭'],
+    ['en', 'Your assistant has a question', 'Close'],
+  ]) {
+    for (const pending of [
+      q,
+      { ...q, options: [] },
+      { ...q, direct: false },
+      { ...q, options: ['secret'], multiSelect: true },
+    ]) {
+      const card = requestCard('Demo', pending, settings(), lang)
+      assert.equal(card.title, 'Demo')
+      assert.equal(card.body, body)
+      assert.equal(card.input, undefined)
+      assert.equal(card.buttons.length, 0)
+      const xml = toast({ ...card, token: 'test' })
+      assert.ok(
+        xml.includes(
+          '<actions><action activationType="system" arguments="dismiss" content="' +
+            close +
+            '"/></actions>',
+        ),
+      )
+      assert.match(xml, /launch="test:open"/)
+      assert.doesNotMatch(xml, /选择一个|secret|两个|<input|Question ·|等你回答/)
+    }
+  }
+})
+test('plain assistant questions still finish a turn with a reply field', () => {
+  for (const [lang, hint, label] of [
+    ['zh', '回复 DeepSeek', '回复'],
+    ['en', 'Reply to DeepSeek', 'Reply'],
+  ]) {
+    const card = completion('Demo', 'completed', 'Continue?', settings(), lang)
+    assert.equal(card.input, hint)
+    assert.equal(card.buttons.length, 1)
+    assert.equal(card.buttons[0].action, 'reply')
+    assert.equal(card.buttons[0].text, label)
+    assert.equal(card.body, 'Continue?')
+    assert.equal(
+      completion('Demo', 'completed', 'Continue?', settings({ reply: false }), lang).input,
+      undefined,
+    )
+  }
+})
+test('bilingual settings previews use the production templates without accepting a reply', () => {
+  for (const [lang, body, close, hint] of [
+    ['en', 'Your assistant has a question', 'Close', 'Reply to DeepSeek'],
+    ['zh', '你的助手想问你一个问题', '关闭', '回复 DeepSeek'],
+  ]) {
+    const { core, packets, sync, click, actions } = rig()
+    sync([], { lang })
+    core.preview(true)
+    const xml = packets.at(-1).xml
+    assert.ok(xml.includes('<text>' + body + '</text>') && xml.includes('content="' + close + '"'))
+    assert.doesNotMatch(xml, /<input|Question ·|等你回答/)
+    core.preview(false)
+    assert.ok(packets.at(-1).xml.includes('placeHolderContent="' + hint + '"'))
+    assert.equal(click(0, 'test', packets.at(-1).token), false)
+    assert.equal(actions.length, 0)
+  }
 })
 test('preserve graphemes, beginning and Chinese and strip common Markdown', () => {
   assert.equal(excerpt('# **收到** [你好](file:///tmp) 👨‍👩‍👧‍👧OK', 7), '收到 你好 👨‍👩‍👧‍👧…')
@@ -150,10 +204,11 @@ test('no text fallback and title only privacy', () => {
   )
   assert.equal(requestCard('S', approval, settings({ body: 'title' })).buttons.length, 0)
 })
-test('escape hostile XML in content and options', () => {
+test('escape XML in the title and exclude question details', () => {
   const card = requestCard('A&B', { ...q, options: ['<open>', '""]>'] }, settings())
   const xml = toast({ ...card, token: 'a', sound: 'system' })
-  assert.ok(xml.includes('A&amp;B') && xml.includes('&lt;open&gt;') && !xml.includes('<open>'))
+  assert.ok(xml.includes('A&amp;B'))
+  assert.doesNotMatch(xml, /&lt;open&gt;|<open>|选择一个/)
   assert.ok(xml.includes('Notification.Default'))
 })
 test('waiting mode keeps original permission and does not remember grants', () => {
@@ -181,32 +236,50 @@ test('switching request invalidates previous notification', () => {
   sync([{ id, pending: q }])
   const t = core.cards.get(id).token
   sync([{ id, pending: { ...q, key: 'q2' } }])
-  click(0, '', t)
+  click('open', '', t)
   assert.equal(actions.length, 0)
-  click(1)
-  assert.equal(actions[0][0].index, 1)
+  click('open')
+  assert.deepEqual(actions[0][0], { id, action: 'open' })
 })
 test('replaced views never inherit activation tokens', () => {
   const { core, sync, click, actions } = rig()
   sync([{ id, pending: q }])
   const t = core.cards.get(id).token
   sync([{ id, pending: q }], { client: 'new' })
-  click(0, '', t)
+  click('open', '', t)
   assert.equal(actions.length, 0)
 })
-test('body click routes original session, free text is not a choice', () => {
+test('a legacy question index or draft cannot submit an answer or a reply', () => {
   const { sync, click, actions } = rig()
-  sync([{ id, pending: q }])
-  click('open')
-  sync([{ id, pending: { ...q, key: 'other', options: [] } }])
-  click(0, ' OK ')
+  for (const pending of [q, { ...q, key: 'other', options: [] }]) {
+    sync([{ id, pending }])
+    assert.equal(click(0, ' OK '), false)
+    assert.equal(click(1), false)
+    click('open')
+  }
   assert.deepEqual(
-    actions.map(([m]) => [m.id, m.action, m.text]),
+    actions.map(([m]) => m),
     [
-      [id, 'open', undefined],
-      [id, 'answer', 'OK'],
+      { id, action: 'open' },
+      { id, action: 'open' },
     ],
   )
+})
+test('the approval toggle never suppresses a question and the question switch leaves approvals intact', () => {
+  const a = rig({ interactive: false })
+  a.sync([
+    { id, pending: q },
+    { id: 'B', pending: approval },
+  ])
+  assert.equal(a.core.cards.get(id).dismiss, true)
+  assert.equal(a.core.cards.get('B').buttons.length, 0)
+  const b = rig({ questions: false })
+  b.sync([
+    { id, pending: q },
+    { id: 'B', pending: approval },
+  ])
+  assert.equal(b.core.cards.has(id), false)
+  assert.equal(b.core.cards.get('B').buttons.length, 2)
 })
 test('skip multiselect, oversized prompts and plans in buttons', () => {
   for (const p of [
