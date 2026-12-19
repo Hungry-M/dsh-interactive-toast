@@ -6,8 +6,9 @@ import { randomUUID } from 'node:crypto'
 import { setTimeout as pause } from 'node:timers/promises'
 import { settings } from '../lib/content.js'
 
-function client(pending) {
+function client(pending, conflict = false) {
   let plugin, dispose, wake, snapshot
+  const commands = new Map()
   const actions = [],
     prompts = [],
     seats = []
@@ -34,6 +35,16 @@ function client(pending) {
   }
   const row = { id: 'abc', displayTitle: '会话', retainedBy: { mainView: 1 } }
   plugin.apply({
+    shortcuts: {
+      catalog: store(() =>
+        [...commands.keys()].map((id) => ({ id, keys: ['Ctrl', '+', 'Alt', '+', 'U'] })),
+      ),
+      register(command) {
+        if (conflict && command.defaults['web:windows']) throw Error('Conflicting shortcut defaults')
+        commands.set(command.id, command)
+        return () => commands.delete(command.id)
+      },
+    },
     slots: { inject: (n, fn) => fn(), register: (spec) => seats.push(spec.name) },
     sessions: { list: store(() => ({ ids: ['abc'], byId: { abc: row } })) },
     workspaces: { list: store(() => ({ archivedSessionIds: [], pinnedSessionIds: [] })) },
@@ -69,6 +80,7 @@ function client(pending) {
     },
   })
   return {
+    commands,
     actions,
     prompts,
     seats,
@@ -127,7 +139,7 @@ test('DSH browser bridge', async (t) => {
     ],
   })
   await pause(125)
-  assert.equal(conversation.seats.length, 3)
+  assert.equal(conversation.seats.length, 4)
   stale.replace({ ...p })
   await Promise.all([
     simple.respond('allow'),
@@ -150,4 +162,22 @@ test('DSH browser bridge', async (t) => {
   await persistent.respond('allow')
   assert.deepEqual(persistent.actions, ['abc'])
   assert.equal(answers.length, 3)
+})
+test('activity command uses the DSH registry and respects modal ownership', async (t) => {
+  const ok = client(),
+    collision = client(undefined, true)
+  t.after(() => {
+    ok.stop()
+    collision.stop()
+  })
+  await pause(150)
+  const key = 'notifyKit.activity'
+  const command = ok.commands.get(key)
+  assert.equal(command.defaults['desktop:windows'].code, 'KeyU')
+  assert.equal(command.defaults['desktop:windows'].modifiers.join('+'), 'control+alt')
+  assert.equal(command.resolve({ modal: 'shortcuts' }).status, 'blocked')
+  assert.equal(command.resolve({ modal: null }).status, 'handled')
+  assert.equal(collision.commands.get(key).defaults['web:windows'], undefined)
+  ok.stop()
+  assert.equal(ok.commands.size, 0)
 })

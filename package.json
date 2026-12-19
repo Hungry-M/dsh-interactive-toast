@@ -1,6 +1,6 @@
 {
   "name": "dsh-notify-kit",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Windows native notifications, replies and a conversation activity center for DeepSeek Harness",
   "private": true,
   "license": "MIT",
@@ -38,6 +38,9 @@
       "immediately": true,
       "inject": [
         "@deepseek-ai/dsh-client-connection",
+        "@deepseek-ai/dsh-client-shortcuts",
+        "@deepseek-ai/dsh-client-ui-primitives",
+        "@deepseek-ai/dsh-client-ui-settings",
         "@deepseek-ai/dsh-api-remotes",
         "@deepseek-ai/dsh-api-session-controller",
         "@deepseek-ai/dsh-api-workspace-controller",

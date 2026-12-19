@@ -4,7 +4,9 @@ window.__ModuleLoader__.load({
   factory(require) {
     const R = require('react'),
       h = R.createElement
+    const UI = require('@deepseek-ai/dsh-client-ui-primitives/client')
     const inject = [
+      'shortcuts',
       'connection',
       'sessions',
       'slots',
@@ -259,6 +261,7 @@ window.__ModuleLoader__.load({
           const rev = changes
           const prefs = await rpc('sync', { active, focused, rows: report })
           if (rev === changes) update(prefs)
+          bindShortcut(prefs.config?.shortcut !== false)
         } catch (e) {
           if (!abort.signal.aborted) warn(e)
         } finally {
@@ -309,18 +312,45 @@ window.__ModuleLoader__.load({
       function toggle() {
         update({ opened: !state.opened })
       }
-      function hotkey(e) {
-        if (
-          state.config?.shortcut &&
-          e.ctrlKey &&
-          e.altKey &&
-          !e.shiftKey &&
-          !e.repeat &&
-          e.code === 'KeyU'
-        ) {
-          e.preventDefault()
-          toggle()
+      const commandId = 'notifyKit.activity'
+      let releaseShortcut
+      function bindShortcut(enabled) {
+        if (releaseShortcut || abort.signal.aborted) return
+        const chord = { code: 'KeyU', modifiers: ['control', 'alt'] }
+        const command = {
+          id: commandId,
+          label: () => '打开或关闭活动中心',
+          aliases: ['Activity', 'Notify Kit', '桌面通知'],
+          defaults: enabled ? { 'desktop:windows': chord, 'web:windows': chord } : {},
+          regions: ['page', 'editable', 'terminal'],
+          modals: ['notify-kit-activity', 'settings'],
+          resolve: ({ modal }) => {
+            if (modal && !command.modals.includes(modal)) return { status: 'blocked', reason: 'modal' }
+            return { status: 'handled', run: toggle }
+          },
         }
+        // DSH owns dispatch, conflicts, rebinding and persistence. No second DOM key handler.
+        const host = ctx.shortcuts
+        let unregister
+        try {
+          unregister = host.register(command)
+        } catch (e) {
+          if (!/conflict|reserved|unsupported/i.test(String(e))) throw e
+          unregister = host.register({ ...command, defaults: {} })
+        }
+        const refresh = () => {
+          const rows = host.catalog.getSnapshot()
+          update({
+            binding: rows.find((r) => r.id === commandId),
+            shortcutHelp: rows.find((r) => r.id === 'shortcuts.open'),
+          })
+        }
+        const off = host.catalog.subscribe(refresh)
+        releaseShortcut = () => {
+          off()
+          unregister()
+        }
+        refresh()
       }
       function mute(id) {
         const muted = state.config.muted
@@ -332,6 +362,7 @@ window.__ModuleLoader__.load({
       mount('conversation.session.header.utilities', { id: 'notify-kit-bell', order: 25 }, Bell)
       mount('shell.overlay', { id: 'notify-kit-activity' }, Activity)
       mount('settings.section', { id: 'notify-kit', label: () => '桌面通知', order: 87 }, Preferences)
+      mount('settings.section.icon', { id: 'notify-kit' }, BellIcon)
       ctx.effect(() => {
         const remove = [ctx.sessions.list, ctx.workspaces.list, table].map((store) =>
           store.subscribe(schedule),
@@ -339,7 +370,6 @@ window.__ModuleLoader__.load({
         window.addEventListener('focus', schedule)
         window.addEventListener('blur', schedule)
         document.addEventListener('visibilitychange', schedule)
-        window.addEventListener('keydown', hotkey)
         const heartbeat = setInterval(schedule, 10000)
         schedule()
         void listen()
@@ -351,58 +381,55 @@ window.__ModuleLoader__.load({
           window.removeEventListener('focus', schedule)
           window.removeEventListener('blur', schedule)
           document.removeEventListener('visibilitychange', schedule)
-          window.removeEventListener('keydown', hotkey)
+          releaseShortcut?.()
         }
       })
 
-      function Bell() {
-        const data = useData(),
-          count = data.rows.filter(
-            (r) => (r.pending || r.unread) && !data.config?.muted.includes(r.id),
-          ).length
+      function BellIcon({ size = 17 }) {
         return h(
-          'button',
+          'svg',
+          {
+            width: size,
+            height: size,
+            viewBox: '0 0 24 24',
+            'aria-hidden': true,
+            fill: 'none',
+            stroke: 'currentColor',
+            strokeWidth: 1.65,
+            strokeLinecap: 'round',
+            strokeLinejoin: 'round',
+          },
+          h('path', { d: 'M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21a3 3 0 0 0 4 0' }),
+        )
+      }
+      function Bell() {
+        const data = useData()
+        const count = data.rows.filter(
+          (r) => (r.pending || r.unread) && !data.config?.muted.includes(r.id),
+        ).length
+        const binding = data.binding
+        return h(
+          UI.Button,
           {
             onClick: toggle,
-            type: 'button',
-            title: '活动中心' + (data.config?.shortcut ? '  Ctrl+Alt+U' : ''),
+            variant: 'ghost',
+            size: 'sm',
+            title: ['活动中心', binding?.keys.join(' ')].filter(Boolean).join('  '),
+            'aria-keyshortcuts': binding?.aria,
             'aria-label': '活动中心，' + count + ' 个会话需要查看',
-            style: {
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: 3,
-              padding: 5,
-              background: 'transparent',
-              cursor: 'pointer',
-              color: 'inherit',
-              border: 0,
-            },
+            style: { padding: '0 6px' },
           },
-          h(
-            'svg',
-            {
-              width: 17,
-              height: 17,
-              viewBox: '0 0 24 24',
-              role: 'presentation',
-              fill: 'none',
-              stroke: 'currentColor',
-              strokeWidth: 1.75,
-              strokeLinecap: 'round',
-              strokeLinejoin: 'round',
-            },
-            h('path', { d: 'M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21a3 3 0 0 0 4 0' }),
-          ),
+          h(BellIcon),
           count
             ? h(
                 'span',
                 {
                   style: {
                     fontSize: 11,
-                    borderRadius: 12,
-                    color: 'white',
-                    background: '#146b62',
-                    padding: '1px 5px',
+                    borderRadius: 10,
+                    color: 'var(--dsw-alias-label-primary-foreground)',
+                    background: 'var(--dsw-alias-brand-primary)',
+                    padding: '0 5px',
                   },
                 },
                 count,
@@ -411,50 +438,51 @@ window.__ModuleLoader__.load({
         )
       }
       function Activity() {
-        const data = useData(),
-          dialog = R.useRef(null)
+        const data = useData()
         const [filter, setFilter] = R.useState('activity')
-        R.useEffect(() => {
-          if (data.opened && dialog.current && !dialog.current.open) dialog.current.showModal()
-        }, [data.opened])
         if (!data.opened) return null
         const rows = data.rows.filter(
           (r) =>
             filter === 'recent' ||
             (filter === 'activity' ? r.running || r.pending || r.unread : r[filter]),
         )
+        const anyUnread = data.rows.some((r) => r.unread)
         const close = () => update({ opened: false })
+        const tabs = [
+          ['activity', '全部动态'],
+          ['pending', '等你处理'],
+          ['running', '运行中'],
+          ['unread', '未读'],
+          ['pinned', '置顶'],
+          ['recent', '最近'],
+        ]
         return h(
-          'dialog',
+          UI.Modal,
           {
-            ref: dialog,
-            className: 'dnk dnk-dialog',
-            'aria-label': '活动中心',
+            open: true,
+            title: '活动中心',
+            closeLabel: '关闭',
+            className: 'dnk-dialog',
+            shortcutModal: 'notify-kit-activity',
             onClose: close,
-            onCancel: close,
-            onClick: (e) => {
-              if (e.target === dialog.current) close()
-            },
           },
           style(),
           h(
             'div',
-            { style: { padding: '19px 20px' } },
-            h('div', { className: 'dnk-head' }, h('strong', null, '活动中心'), button('关闭', close)),
+            { className: 'dnk dnk-activity' },
             h(
               'div',
               { className: 'dnk-tabs' },
-              ...[
-                ['activity', '全部动态'],
-                ['pending', '等你处理'],
-                ['running', '运行中'],
-                ['unread', '未读'],
-                ['pinned', '置顶'],
-                ['recent', '最近'],
-              ].map(([key, label]) =>
+              ...tabs.map(([key, label]) =>
                 h(
-                  'button',
-                  { key, type: 'button', 'aria-pressed': filter === key, onClick: () => setFilter(key) },
+                  UI.Button,
+                  {
+                    key,
+                    size: 'sm',
+                    variant: 'ghost',
+                    'aria-pressed': filter === key,
+                    onClick: () => setFilter(key),
+                  },
                   label,
                 ),
               ),
@@ -462,14 +490,14 @@ window.__ModuleLoader__.load({
             data.error ? h('p', { role: 'alert' }, data.error) : null,
             h(
               'div',
-              { style: { maxHeight: '54vh', overflow: 'auto' } },
+              { className: 'dnk-rows' },
               rows.length
                 ? rows.map((row) => {
                     const text =
                       row.pending?.kind === 'approval'
                         ? '等待授权'
                         : row.pending?.kind === 'plan-review'
-                          ? '待审阅'
+                          ? '计划待审阅'
                           : row.pending
                             ? '等待回答'
                             : row.running
@@ -484,10 +512,10 @@ window.__ModuleLoader__.load({
                       'div',
                       { className: 'dnk-line', key: row.id },
                       h(
-                        'button',
+                        UI.Button,
                         {
                           className: 'dnk-chat',
-                          type: 'button',
+                          variant: 'ghost',
                           onClick: () => {
                             close()
                             ctx.uiWorkspace.openSession(row.id)
@@ -496,88 +524,170 @@ window.__ModuleLoader__.load({
                         h('i', {
                           style: {
                             background: row.pending
-                              ? '#cc7926'
+                              ? '#d08227'
                               : row.failed
-                                ? '#c54646'
+                                ? '#d34f4f'
                                 : row.running
-                                  ? '#397bc5'
+                                  ? 'var(--dsw-alias-brand-primary)'
                                   : row.unread
                                     ? '#119078'
-                                    : '#929b9a',
+                                    : 'var(--dsw-alias-label-caption)',
                           },
                         }),
-                        h('span', null, h('strong', null, row.title), h('small', null, text)),
+                        h('span', null, row.title, h('small', null, text)),
                       ),
-                      data.config ? button(muted ? '恢复提醒' : '静音', () => mute(row.id)) : null,
+                      data.config ? button(muted ? '恢复提醒' : '静音', () => mute(row.id), true) : null,
                     )
                   })
                 : h('p', { className: 'dnk-empty' }, '这里暂时没有会话'),
             ),
             h(
-              'footer',
-              null,
-              h('span', null, data.status),
-              button('全部标为已读', () => {
-                Promise.all(data.rows.filter((r) => r.unread).map((r) => table.mark(r.id, false))).catch(
-                  warn,
-                )
-              }),
+              'div',
+              { className: 'dnk-footer' },
+              h('small', null, data.status),
+              h(
+                UI.Button,
+                {
+                  size: 'sm',
+                  variant: 'outline',
+                  disabled: !anyUnread,
+                  onClick: () =>
+                    Promise.all(
+                      data.rows.filter((r) => r.unread).map((r) => table.mark(r.id, false)),
+                    ).catch(warn),
+                },
+                '全部标为已读',
+              ),
             ),
           ),
         )
       }
-      function button(text, fn) {
-        return h('button', { onClick: fn, type: 'button' }, text)
+      function button(text, fn, small = false) {
+        return h(
+          UI.Button,
+          { variant: 'ghost', className: 'dnk-action', size: small ? 'sm' : 'md', onClick: fn },
+          text,
+        )
       }
       function line(label, detail, control, key = label) {
         return h(
           'div',
           { className: 'dnk-line', key },
-          h('div', null, h('strong', null, label), detail ? h('small', null, detail) : null),
+          h(
+            'div',
+            { className: 'dnk-text' },
+            h('div', null, label),
+            detail ? h('small', null, detail) : null,
+          ),
           control,
         )
       }
       function group(title, ...items) {
-        return h('section', null, h('h4', null, title), h('div', { className: 'dnk-group' }, ...items))
+        return h(
+          'section',
+          { className: 'dnk-section' },
+          h('h3', null, title),
+          h('div', { className: 'dnk-card' }, ...items),
+        )
+      }
+      function Picker({ label, options, value, onChange }) {
+        const [open, setOpen] = R.useState(false)
+        return h(UI.Menu, {
+          open,
+          anchor: h(
+            UI.Button,
+            {
+              className: 'dnk-action',
+              variant: 'ghost',
+              'aria-haspopup': 'menu',
+              'aria-expanded': open,
+              'aria-label': label + '，' + options[value],
+              onClick: () => setOpen(!open),
+            },
+            options[value],
+            h(UI.IconChevronDownOutlineRegular, { size: 14 }),
+          ),
+          items: Object.entries(options).map(([id, label]) => ({ id, label })),
+          selectedId: value,
+          portal: true,
+          align: 'end',
+          minWidthFromAnchor: true,
+          onSelect: (id) => {
+            setOpen(false)
+            onChange(id)
+          },
+          onClose: () => setOpen(false),
+        })
+      }
+      function ImportSound({ slot }) {
+        const input = R.useRef(null)
+        return h(
+          R.Fragment,
+          null,
+          button('导入', () => input.current?.click()),
+          h('input', {
+            ref: input,
+            type: 'file',
+            accept: 'audio/*',
+            hidden: true,
+            onChange: async (e) => {
+              const file = e.target.files?.[0]
+              e.target.value = ''
+              if (!file) return
+              try {
+                await rpc('wave', { slot, audio: await wave(file) })
+                await save({ [slot]: 'custom' })
+              } catch (e) {
+                warn(e)
+              }
+            },
+          }),
+        )
       }
       function Preferences() {
-        const { config: c, status, error, active } = useData()
+        const { config: c, status, error, active, binding, shortcutHelp } = useData()
         if (!c) return h('p', null, error || status)
+        const labels = {
+          mode: '轮次完成',
+          body: '通知正文',
+          flash: '任务栏闪烁',
+          complete: c.split ? '完成提示音' : '统一提示音',
+          attention: '待操作提示音',
+          length: '预览字符上限',
+          delay: '最短耗时',
+          countdown: '自动清除',
+          start: '开始时间',
+          end: '结束时间',
+        }
         const select = (key, options) =>
-          h(
-            'select',
-            { 'aria-label': key, value: c[key], onChange: (e) => save({ [key]: e.target.value }) },
-            Object.entries(options).map(([v, t]) => h('option', { key: v, value: v }, t)),
-          )
+          h(Picker, { label: labels[key], options, value: c[key], onChange: (v) => save({ [key]: v }) })
         const check = (key, text, note) =>
           line(
             text,
             note,
-            h('input', {
-              type: 'checkbox',
-              role: 'switch',
-              'aria-label': text,
-              checked: c[key],
-              onChange: (e) => save({ [key]: e.target.checked }),
-            }),
+            h(UI.Switch, { checked: c[key], label: text, onChange: (v) => save({ [key]: v }) }),
             key,
           )
         const integer = (key, min, max) =>
-          h('input', {
+          h(UI.Input, {
+            className: 'dnk-number',
             type: 'number',
-            'aria-label': key,
+            'aria-label': labels[key],
             min,
             max,
             defaultValue: c[key],
+            onKeyDown: (e) => {
+              if (e.key === 'Enter') e.currentTarget.blur()
+            },
             onBlur: (e) => {
               const v = Math.round(Math.max(min, Math.min(max, Number(e.target.value) || min)))
               e.target.value = v
-              save({ [key]: v })
+              if (v !== c[key]) save({ [key]: v })
             },
           })
-        const sound = (key, label) =>
+        const sound = (key) =>
           line(
-            label,
+            labels[key],
             null,
             h(
               'div',
@@ -589,29 +699,7 @@ window.__ModuleLoader__.load({
                 custom: '自定义',
                 silent: '无声',
               }),
-              c[key] === 'custom'
-                ? h(
-                    'label',
-                    { className: 'dnk-file' },
-                    '导入',
-                    h('input', {
-                      type: 'file',
-                      accept: 'audio/*',
-                      hidden: true,
-                      onChange: async (e) => {
-                        const file = e.target.files?.[0]
-                        e.target.value = ''
-                        if (!file) return
-                        try {
-                          await rpc('wave', { slot: key, audio: await wave(file) })
-                          await save({ [key]: 'custom' })
-                        } catch (e) {
-                          warn(e)
-                        }
-                      },
-                    }),
-                  )
-                : null,
+              c[key] === 'custom' ? h(ImportSound, { slot: key }) : null,
               button('测试通知', async () => {
                 try {
                   await writes
@@ -622,18 +710,20 @@ window.__ModuleLoader__.load({
               }),
             ),
           )
+        const help = shortcutHelp?.keys.length
+          ? '按 ' + shortcutHelp.keys.join(' ') + ' 搜索“活动中心”即可改键'
+          : '在通用设置的“编辑快捷键”中搜索“活动中心”'
         return h(
           'div',
           { className: 'dnk dnk-settings' },
           style(),
-          h('div', { className: 'dnk-head' }, h('strong', null, '桌面通知'), button('活动中心', toggle)),
-          h('small', { role: 'status' }, status, ' · 更改自动保存'),
-          error ? h('p', { role: 'alert' }, error) : null,
+          h('header', { className: 'dnk-head' }, h('h2', null, '桌面通知'), button('活动中心', toggle)),
+          error ? h('div', { role: 'alert' }, error) : null,
           group(
             '提醒时机',
             line(
               '轮次完成',
-              '按窗口焦点或会话判断',
+              '收到最后一条回复时显示通知',
               select('mode', {
                 background: '仅窗口在后台',
                 other: '当前会话以外',
@@ -641,12 +731,99 @@ window.__ModuleLoader__.load({
                 off: '从不',
               }),
             ),
-            check('permissions', '等待授权', '仅允许当前请求，不代为记住授权'),
-            check('questions', '提问与计划审阅', '正在查看这个会话时不打扰'),
-            check('failures', '失败、受阻或到达输出上限'),
+            check('permissions', '等待授权', '工具或权限审查需要你确认时提醒'),
+            check('questions', '提问与计划审阅', '正在查看对应会话时不提醒'),
+          ),
+          group(
+            '系统横幅',
+            line(
+              '通知正文',
+              c.body === 'natural' ? '按 Windows 横幅的可用宽度和行数显示' : '通知可能出现在锁屏上',
+              select('body', { natural: '由 Windows 排版', excerpt: '限制预览字数', title: '仅标题' }),
+            ),
+            c.body === 'excerpt'
+              ? line('预览字符上限', '40 到 360 个字符', integer('length', 40, 360))
+              : null,
+            c.body !== 'title'
+              ? check('context', '显示工作目录名和耗时', '仅显示最后一级文件夹名')
+              : null,
+            check('reply', '完成后允许直接回复', '向原会话发送新消息，开始下一轮'),
+            c.body !== 'title'
+              ? check(
+                  'interactive',
+                  '允许在通知中回答或审批',
+                  '单选、填空或本次授权。多题、计划和长期授权回到会话处理。',
+                )
+              : null,
+            line(
+              '自动清除（秒）',
+              '设为 0 时保留完成通知。待操作提醒不计时。',
+              integer('countdown', 0, 120),
+            ),
+          ),
+          group(
+            '声音',
+            check('split', '区分完成与等待操作', '授权、提问和计划审阅使用待操作提示音'),
+            sound('complete'),
+            c.split ? sound('attention') : null,
+            line(
+              '音量 · ' + c.volume + '%',
+              'Windows 默认音效跟随系统音量',
+              h('input', {
+                type: 'range',
+                min: 0,
+                max: 100,
+                'aria-label': '音量',
+                value: c.volume,
+                onChange: (e) => save({ volume: +e.target.value }),
+              }),
+            ),
+            check('quiet', '定时静音', '仍显示横幅，测试通知可试听'),
+            c.quiet
+              ? line(
+                  '静音时段',
+                  '使用本地时间，可跨午夜',
+                  h(
+                    'div',
+                    { className: 'dnk-controls' },
+                    ...['start', 'end'].map((k) =>
+                      h(UI.Input, {
+                        key: k,
+                        className: 'dnk-time',
+                        type: 'time',
+                        value: c[k],
+                        'aria-label': labels[k],
+                        onChange: (e) => save({ [k]: e.target.value }),
+                      }),
+                    ),
+                  ),
+                )
+              : null,
+          ),
+          group(
+            '任务栏与活动中心',
+            line(
+              '打开或关闭活动中心',
+              help,
+              binding?.keys.length
+                ? h(UI.ShortcutKeys, { keys: binding.keys })
+                : h('small', null, '暂无快捷键'),
+            ),
+            check('badge', '任务栏数字角标', '每个未读或待处理会话计一次'),
+            line(
+              '任务栏闪烁',
+              null,
+              select('flash', { waiting: '只在待操作时', all: '所有横幅', off: '从不' }),
+            ),
+            check('tray', '显示独立托盘图标', '左键打开活动中心，右键切换会话'),
+            c.tray ? check('blink', '有未读或待操作时闪动托盘图标') : null,
+          ),
+          group(
+            '其他提醒偏好',
+            check('failures', '失败、受阻或达到输出上限'),
             check('cancelled', '手动停止'),
             check('grouped', '连续目标只提醒最后一轮'),
-            line('最短耗时（秒）', '只过滤正常完成的短回复，0 表示每轮提醒', integer('delay', 0, 3600)),
+            line('最短耗时（秒）', '0 表示每轮提醒，仅用于正常完成的回复', integer('delay', 0, 3600)),
             active
               ? line(
                   '当前会话',
@@ -662,81 +839,7 @@ window.__ModuleLoader__.load({
                 )
               : null,
           ),
-          group(
-            '系统横幅',
-            line(
-              '通知正文',
-              'Windows 可能在锁屏上显示正文',
-              select('body', { excerpt: '最后回复的开头', title: '仅标题' }),
-            ),
-            c.body === 'excerpt'
-              ? line('预览字符上限', '横幅的实际行数由 Windows 决定', integer('length', 40, 360))
-              : null,
-            c.body === 'excerpt'
-              ? check('context', '显示工作目录名和耗时', '只显示最后一级文件夹名')
-              : null,
-            line(
-              '完成通知自动清除（秒）',
-              '0 表示保留。启用后显示清除倒计时，待操作提醒不受影响。',
-              integer('countdown', 0, 120),
-            ),
-            check('reply', '完成后可在通知中继续对话'),
-            check(
-              'interactive',
-              '允许直接审批或回答',
-              '只支持简短请求。若横幅内容显示不全，请点正文查看。',
-            ),
-          ),
-          group(
-            '声音',
-            check('split', '区分完成与等待操作', '等待授权、回答和计划审阅归入待操作'),
-            sound('complete', c.split ? '完成提示音' : '统一提示音'),
-            c.split ? sound('attention', '待操作提示音') : null,
-            line(
-              '音量 · ' + c.volume + '%',
-              '自定义短音频最长 3 秒。Windows 默认音效跟随系统音量。',
-              h('input', {
-                type: 'range',
-                min: 0,
-                max: 100,
-                'aria-label': '音量',
-                value: c.volume,
-                onChange: (e) => save({ volume: +e.target.value }),
-              }),
-            ),
-            check('quiet', '定时静音', '静音时段仍显示通知。测试按钮可试听声音。'),
-            c.quiet
-              ? line(
-                  '静音时段',
-                  '使用本地时间，可跨午夜',
-                  h(
-                    'div',
-                    { className: 'dnk-controls' },
-                    ...['start', 'end'].map((k) =>
-                      h('input', {
-                        key: k,
-                        type: 'time',
-                        value: c[k],
-                        'aria-label': k,
-                        onChange: (e) => save({ [k]: e.target.value }),
-                      }),
-                    ),
-                  ),
-                )
-              : null,
-          ),
-          group(
-            '任务栏与活动中心',
-            check('badge', '任务栏数字角标', '每个未读或待处理的会话计一次'),
-            line(
-              '任务栏闪烁',
-              null,
-              select('flash', { waiting: '只在待操作时', all: '所有横幅', off: '从不' }),
-            ),
-            check('tray', '显示独立托盘图标', '左键打开活动中心，右键切换会话'),
-            c.tray ? check('blink', '有未读或待操作时闪动托盘图标') : null,
-            check('shortcut', 'Ctrl + Alt + U 打开活动中心', '只在 DSH 窗口内生效'),
-          ),
+          h('small', { role: 'status' }, status, ' · 更改自动保存'),
         )
       }
       function style() {
@@ -744,32 +847,37 @@ window.__ModuleLoader__.load({
           'style',
           null,
           `
-        .dnk{--border:color-mix(in srgb,currentColor 12%,transparent);--accent:#127569;--tint:color-mix(in srgb,currentColor 5%,transparent);font:14px/1.55 "Segoe UI","Microsoft YaHei UI",sans-serif;color:inherit;accent-color:var(--accent);box-sizing:border-box}
-        .dnk-settings{margin:auto;padding:12px 6px 32px;max-width:720px}
-        .dnk.dnk-dialog{color:CanvasText;background:Canvas;border:1px solid var(--border);border-radius:18px;box-shadow:0 12px 64px #0002;padding:0;margin:auto;width:min(520px,94vw)}
-        .dnk-dialog::backdrop{background:#15222240}
-        .dnk strong{font-weight:550;overflow-wrap:anywhere}
-        .dnk-head,.dnk footer,.dnk-line,.dnk-tabs,.dnk-controls{display:flex;align-items:center;gap:10px;justify-content:space-between;flex-wrap:wrap}
-        .dnk-head{font-size:18px;margin:0 0 6px}
-        .dnk small,.dnk footer{display:block;opacity:.68;font-size:12px;line-height:1.55;margin-top:2px}
-        .dnk footer{display:flex;padding-top:8px;opacity:.85}
-        .dnk [role=alert]{color:#c3483c}
-        .dnk h4{font-size:13px;font-weight:600;margin:25px 0 8px}
-        .dnk-group{padding:0 15px;border:1px solid var(--border);border-radius:14px}
-        .dnk-line{min-height:51px;padding:10px 0;box-sizing:border-box}
-        .dnk-line>div:first-child{flex:1 1 175px}
-        .dnk-line+.dnk-line{border-top:1px solid var(--border)}
-        .dnk button,.dnk select,.dnk input:not([type=range]):not([type=checkbox]),.dnk-file{font:inherit;font-size:13px;background:var(--tint);border:1px solid var(--border);color:inherit;border-radius:8px;padding:5px 10px;cursor:pointer}
-        .dnk select option{color:CanvasText;background:Canvas}
-        .dnk input[type=checkbox]{width:30px;height:18px;cursor:pointer}
-        .dnk input[type=number]{width:86px}.dnk input[type=range]{width:124px}
-        .dnk-tabs{gap:4px;justify-content:start;padding:10px 0}
-        .dnk .dnk-tabs button{font-size:12px;padding:5px 8px;background:none;border-color:transparent}
-        .dnk .dnk-tabs button[aria-pressed=true]{background:var(--accent);color:white}
-        .dnk .dnk-chat{display:flex;gap:12px;align-items:center;text-align:left;flex:1;min-width:120px;background:none;border:0}
-        .dnk .dnk-chat i{width:8px;height:8px;border-radius:50%;flex:none}
-        .dnk button:hover,.dnk-file:hover{background:color-mix(in srgb,currentColor 10%,transparent)}
-        .dnk-empty{text-align:center;padding:26px 0;opacity:.65}
+          .dnk{box-sizing:border-box;min-width:0;color:var(--dsw-alias-label-primary);font:inherit;accent-color:var(--dsw-alias-brand-primary)}
+          .dnk-settings{display:flex;flex-direction:column;gap:28px;padding:8px 0;width:100%}
+          .dnk-head,.dnk-footer,.dnk-controls,.dnk-tabs,.dnk-line{display:flex;align-items:center;justify-content:space-between;gap:12px}
+          .dnk-head{margin-bottom:-4px}
+          .dnk h2,.dnk h3{font-weight:500;margin:0;color:inherit}
+          .dnk h2{font-size:18px;line-height:28px}
+          .dnk h3{font-size:13px;line-height:22px;margin-bottom:10px}
+          .dnk-card{padding:0 16px;border:.5px solid var(--dsw-alias-settings-card-stroke);border-radius:var(--dsw-radius-xl);background:var(--dsw-alias-settings-card-fill)}
+          .dnk-section,.dnk-card{min-width:0}
+          .dnk-line{padding:16px 0;gap:24px;font-size:14px;line-height:20px}
+          .dnk-line+.dnk-line{border-top:.5px solid var(--dsw-alias-border-l2)}
+          .dnk-text{min-width:0;flex:1;overflow-wrap:anywhere}
+          .dnk small{display:block;color:var(--dsw-alias-label-secondary);font-size:12px;line-height:18px}
+          .dnk-text small{margin-top:4px}
+          .dnk [role=alert]{color:var(--dsw-alias-label-error,#c3483c);font-size:13px;overflow-wrap:anywhere}
+          .dnk .dnk-action{flex:none;background:var(--dsw-alias-bg-module-platform);white-space:nowrap;gap:8px;min-width:82px}
+          .dnk .dnk-action:hover,.dnk-tabs button[aria-pressed=true]{background:var(--dsw-alias-interactive-bg-hover)}
+          .dnk .dnk-action:active{background:var(--dsw-alias-interactive-bg-active)}
+          .dnk .dnk-number{width:92px;flex:none}.dnk .dnk-time{width:120px;flex:none}
+          .dnk input[type=range]{width:132px}
+          .dnk-controls{flex-wrap:wrap;justify-content:flex-end;gap:8px}
+          .dnk-tabs{gap:4px;flex-wrap:wrap;justify-content:flex-start;margin-bottom:12px}
+          .dnk-tabs button[aria-pressed=true]{font-weight:500;color:var(--dsw-alias-brand-primary)}
+          .dnk-dialog.dnk-dialog{width:min(536px,100%)}
+          .dnk-rows{overflow:auto;max-height:50vh}
+          .dnk-rows .dnk-line{padding:6px 0}
+          .dnk .dnk-chat{display:flex;justify-content:start;flex:1;gap:10px;min-width:0;padding:8px;height:auto;text-align:left;overflow-wrap:anywhere}
+          .dnk-chat i{flex:none;width:8px;height:8px;border-radius:50%}
+          .dnk-empty{text-align:center;margin:0;padding:30px 0;color:var(--dsw-alias-label-secondary)}
+          .dnk-footer{margin-top:12px;padding-top:12px;border-top:.5px solid var(--dsw-alias-border-l2)}
+          @media(max-width:740px){.dnk-line{flex-wrap:wrap;gap:10px}.dnk-text{flex-basis:155px}.dnk-controls{justify-content:start}}
         `,
         )
       }

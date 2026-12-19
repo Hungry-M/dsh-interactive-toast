@@ -16,9 +16,17 @@ DSH Notify Kit 以独立仓库开发，按 DeepSeek Harness 的公开接口和 W
 [OpenAI 桌面通知与活动视图](https://learn.chatgpt.com/docs/notifications?surface=app)介绍了每轮完成、等待权限、等待回答三类开关，以及 Windows 的 Ctrl+Alt+U。以下具体行为依据 Windows 本地安装包 OpenAI.Codex 26.1215.5372.0 的应用逻辑和音频头信息整理，仅描述该版本。
 
 - **事件和输入分开理解。** 一轮完成可以同时显示正文、支持点击返回和输入下一条消息。权限请求可用按钮决定。等待输入也可以只提供跳转，让用户在完整会话里作答。按交互看，有阅读、按钮选择、文本输入与点按跳转，几种形式可以组合。
-- **普通完成通知使用末条助手消息。** 常规路径读取 `lastAgentMessage`，特定结果就绪、定时任务等路径可有专用文案或摘要，无正文时也有通用文案。横幅可见的字数受系统布局影响。DSH Notify Kit 在本地清理常见 Markdown 后默认取前 160 个可见字符。这个上限由插件自行设定。
+- **普通完成通知使用末条助手消息。** 常规路径读取 `lastAgentMessage`，特定结果就绪、定时任务等路径可有专用文案或摘要，无正文时也有通用文案。横幅可见的字数受系统布局影响。DSH Notify Kit 0.2.0 在本地清理常见 Markdown 后，默认把可用正文交给系统排版。传输过长时按转义后的 XML 大小缩减，预算设为 5000 字节。160 字仅用于可选的固定长度模式。
 - **应用内与系统表面。** 活动中心、托盘菜单和角标各有自己的显示位置。DSH 的标准授权请求只提供本次允许和拒绝两种答复。需要审阅计划或决定持久权限时，插件打开原会话。
 - **声音。** 本地检查到默认音频为 48 kHz、16 位、双声道 PCM WAV，约 0.57 秒。两段内置提示音使用相同编码，由本项目的合成器生成。仓库不含 Codex 的音频、图标或程序文件。
+
+## 问题、权限和快捷键
+
+- [Windows 横幅文本布局](https://learn.microsoft.com/en-us/windows/apps/develop/notifications/app-notifications/app-notifications-content?tabs=appsdk)及[通知 XML 大小](https://learn.microsoft.com/en-us/windows/apps/develop/notifications/app-notifications/app-notifications-headers)。本机 Codex 普通完成通知的处理路径包括清理 Markdown 和合并空白，随后将正文交给 Electron。用户可见的截断位置由布局决定。
+- [Codex 的同步提问工具](https://github.com/openai/codex/blob/8aedba0c4f5e0f52abb8e49388d9cc8b1f84ec1e/codex-rs/core/src/tools/handlers/request_user_input_spec.rs)要求非空选项并支持补充自由输入。桌面异步问题卡可接收纯文本。普通完成通知中的 Reply 发送下一条聊天消息。命令和文件改动请求可显示本次允许、本会话允许或拒绝，范围权限和提问通知点击后回会话。
+- [DSH 提问工具](https://github.com/deepseek-ai/deepseek-harness/blob/9e7a0955611d0ce6ad198b8b750cbb90ee1d120b/packages/interaction/tool-ask-user/README.zh.md)与[问题协议](https://github.com/deepseek-ai/deepseek-harness/blob/9e7a0955611d0ce6ad198b8b750cbb90ee1d120b/packages/interaction/user-questions/README.zh.md)允许无选项、单选、多选和多题。插件把回答交给当前问题对象，完成通知的回复则走新消息接口。
+- [DSH 的自动审查](https://github.com/deepseek-ai/deepseek-harness/blob/9e7a0955611d0ce6ad198b8b750cbb90ee1d120b/packages/experimental/auto-review/README.zh.md)在审查结果需要人工接手、且策略允许时发出审批请求。插件只处理仍可作答的请求，不改变审批策略。
+- [DSH 快捷键](https://github.com/deepseek-ai/deepseek-harness/blob/9e7a0955611d0ce6ad198b8b750cbb90ee1d120b/packages/client/shortcuts/README.zh.md)负责 `notifyKit.activity` 的录制、校验和持久化。界面调用 [DSH UI 组件](https://github.com/deepseek-ai/deepseek-harness/tree/9e7a0955611d0ce6ad198b8b750cbb90ee1d120b/packages/client/ui-primitives)中的 Switch、Button、Input、Menu、ShortcutKeys 和 Modal，布局使用宿主主题变量。
 
 ## 接口与许可
 
