@@ -1,0 +1,281 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { Buffer } from 'node:buffer'
+import { Coordinator } from '../lib/coordinator.js'
+import {
+  clip,
+  excerpt,
+  messageText,
+  tone,
+  settings,
+  visible,
+  completion,
+  requestCard,
+  toast,
+} from '../lib/content.js'
+import { checkWave, mix } from '../lib/audio.js'
+
+const id = 'A'
+function rig(cfg = {}) {
+  const packets = [],
+    actions = []
+  let now = 1785000000000
+  const core = new Coordinator(
+    cfg,
+    (e) => packets.push(e),
+    (a, c) => actions.push([a, c]),
+    () => now,
+  )
+  const sync = (items, more = {}) =>
+    core.sync({ client: 'primary', rows: items, focused: false, ...more })
+  const events = (type, data = {}, sid = id) => core.event({ id: sid, header: {} }, { type, data })
+  const finish = (kind = 'completed', sid = id) => {
+    events('turn/start', { turn: 3 }, sid)
+    events('assistant/message', { message: { content: [{ type: 'text', text: '结果🥕' }] } }, sid)
+    events('turn/end', { turn: 3, reason: { kind } }, sid)
+    core.finish(sid)
+  }
+  const click = (index = 0, text = '', key = core.cards.get(id)?.token) =>
+    core.activate({ type: 'activate', args: key + ':' + index, draft: text })
+  return {
+    core,
+    packets,
+    actions,
+    events,
+    sync,
+    finish,
+    click,
+    tick: (ms) => {
+      now += ms
+    },
+  }
+}
+const q = { kind: 'question', key: 'q1', direct: true, text: '选择一个', options: ['一个', '两个'] }
+const approval = { kind: 'approval', key: 'p1', direct: true, text: '工具请求确认' }
+test('only public text, never reasoning or arguments', () => {
+  assert.equal(
+    messageText({
+      content: [
+        { type: 'reasoning', text: 'hidden' },
+        { type: 'tool-call', text: 'hidden' },
+        { type: 'text', text: 'ok' },
+      ],
+    }),
+    'ok',
+  )
+  assert.equal(messageText({ content: 'plain' }), 'plain')
+})
+test('preserve graphemes, beginning and Chinese and strip common Markdown', () => {
+  assert.equal(excerpt('# **收到** [你好](file:///tmp) 👨‍👩‍👧‍👧OK', 7), '收到 你好 👨‍👩‍👧‍👧…')
+  assert.equal(clip('a\u0001b\nc', 12), 'a b c')
+})
+test('no text fallback and title only privacy', () => {
+  assert.equal(completion('A', 'completed', '', settings()).body, '本轮任务已完成')
+  assert.doesNotMatch(
+    completion('A', 'completed', 'private', settings({ body: 'title' })).body,
+    /private/,
+  )
+  assert.equal(requestCard('S', approval, settings({ body: 'title' })).buttons.length, 0)
+})
+test('escape hostile XML in content and options', () => {
+  const card = requestCard('A&B', { ...q, options: ['<open>', '""]>'] }, settings())
+  const xml = toast({ ...card, token: 'a', sound: 'system' })
+  assert.ok(xml.includes('A&amp;B') && xml.includes('&lt;open&gt;') && !xml.includes('<open>'))
+  assert.ok(xml.includes('Notification.Default'))
+})
+test('waiting mode keeps original permission and does not remember grants', () => {
+  const { core, sync, click, actions } = rig()
+  sync([{ id, pending: approval }])
+  const t = core.cards.get(id).token
+  assert.deepEqual(
+    core.cards.get(id).buttons.map((b) => b.action),
+    ['deny', 'allow'],
+  )
+  click(1)
+  click(1, '', t)
+  assert.equal(actions.length, 1)
+  assert.equal(actions[0][0].action, 'allow')
+})
+test('approval timeout becomes open only', () => {
+  const { sync, tick, click, actions } = rig()
+  sync([{ id, pending: approval }])
+  tick(181000)
+  click(1)
+  assert.equal(actions[0][0].action, 'open')
+})
+test('switching request invalidates previous notification', () => {
+  const { core, sync, click, actions } = rig()
+  sync([{ id, pending: q }])
+  const t = core.cards.get(id).token
+  sync([{ id, pending: { ...q, key: 'q2' } }])
+  click(0, '', t)
+  assert.equal(actions.length, 0)
+  click(1)
+  assert.equal(actions[0][0].index, 1)
+})
+test('replaced views never inherit activation tokens', () => {
+  const { core, sync, click, actions } = rig()
+  sync([{ id, pending: q }])
+  const t = core.cards.get(id).token
+  sync([{ id, pending: q }], { client: 'new' })
+  click(0, '', t)
+  assert.equal(actions.length, 0)
+})
+test('body click routes original session, free text is not a choice', () => {
+  const { sync, click, actions } = rig()
+  sync([{ id, pending: q }])
+  click('open')
+  sync([{ id, pending: { ...q, key: 'other', options: [] } }])
+  click(0, ' OK ')
+  assert.deepEqual(
+    actions.map(([m]) => [m.id, m.action, m.text]),
+    [
+      [id, 'open', undefined],
+      [id, 'answer', 'OK'],
+    ],
+  )
+})
+test('skip multiselect, oversized prompts and plans in buttons', () => {
+  for (const p of [
+    { ...q, direct: false },
+    { ...q, text: 'abc'.repeat(100) },
+    { ...q, kind: 'plan-review' },
+  ]) {
+    assert.equal(requestCard('A', p, settings()).buttons.length, 0)
+  }
+})
+test('per session completion and follow-up dedup', () => {
+  const { core, sync, finish, click, actions } = rig()
+  sync([{ id }, { id: 'B' }])
+  finish()
+  finish('completed', 'B')
+  const t = core.cards.get(id).token
+  click(0, ' 下一步 ', t)
+  click(0, ' 下一步 ', t)
+  assert.equal(actions.length, 1)
+  assert.equal(actions[0][0].text, '下一步')
+  assert.equal(actions[0][0].id, id)
+  assert.ok(core.cards.has('B'))
+})
+test('a later turn invalidates quick reply', () => {
+  const { core, sync, events, finish, click, actions } = rig()
+  sync([{ id }])
+  finish()
+  const t = core.cards.get(id).token
+  events('turn/start', { turn: 4 })
+  click(0, 'test', t)
+  assert.equal(actions.length, 0)
+})
+test('silent hours support midnight and split tones are optional', () => {
+  const cfg = settings({ split: true, quiet: true })
+  assert.equal(tone(cfg, true, new Date(2025, 5, 1, 23)), 'silent')
+  assert.equal(tone(cfg, true, new Date(2025, 5, 2, 5)), 'silent')
+  assert.equal(tone(cfg, true, new Date(2025, 5, 2, 8)), 'attention')
+  assert.equal(tone(settings(), true), 'complete')
+})
+test('focused and muted sessions use independent policies', () => {
+  const view = { active: 'B', focused: true }
+  assert.equal(visible(settings(), view, id, false, 'completed'), false)
+  assert.equal(visible(settings({ mode: 'other' }), view, id, false, 'completed'), true)
+  assert.equal(visible(settings({ muted: [id] }), view, id, true, 'question'), false)
+  assert.equal(visible(settings({ mode: 'always' }), view, 'B', true, 'approval'), false)
+})
+test('filter subagents, stale assistant and duplicate end events', () => {
+  const { core, packets, events, sync } = rig()
+  sync([{ id }])
+  core.event({ id, header: { origin: 'subagent' } }, { type: 'turn/start', data: { turn: 0 } })
+  assert.equal(core.turns.size, 0)
+  events('turn/start', { turn: 2 })
+  for (const [turn, content] of [
+    [2, 'early'],
+    [2, 'final'],
+    [1, 'stale'],
+  ])
+    events('assistant/message', { turn, message: { content } })
+  events('turn/end', { turn: 2, reason: { kind: 'completed' } })
+  core.finish(id)
+  events('turn/end', { turn: 2, reason: { kind: 'completed' } })
+  core.finish(id)
+  assert.equal(core.cards.get(id).body, 'final')
+  assert.equal(packets.filter((p) => p.op === 'show').length, 1)
+})
+test('one unread session counts once, acknowledgement only removes that one', () => {
+  const { packets, sync } = rig()
+  sync([
+    { id, unread: true, pending: q },
+    { id: 'B', unread: true },
+  ])
+  assert.equal(packets.at(-1).count, 2)
+  sync([
+    { id, unread: false, pending: q },
+    { id: 'B', unread: false },
+  ])
+  assert.equal(packets.at(-1).count, 1)
+})
+test('no duplicate for active goal, stopped or short turns', () => {
+  const { core, events, finish } = rig()
+  events('goal/change', { goal: { phase: 'active' } })
+  finish()
+  assert.equal(core.cards.size, 0)
+  events('goal/change', { goal: { phase: 'complete' } })
+  finish('aborted')
+  assert.equal(core.cards.size, 0)
+  core.cfg.delay = 4
+  finish()
+  assert.equal(core.cards.size, 0)
+  finish('error')
+  assert.equal(core.cards.size, 1)
+})
+test('no spurious historical requests, notification sound throttling', () => {
+  const { core, packets, finish, sync } = rig()
+  sync([{ id, unread: true }])
+  assert.equal(core.cards.size, 0)
+  finish()
+  finish('completed', 'B')
+  assert.deepEqual(
+    packets.filter((x) => x.op === 'show').map((x) => x.sound),
+    ['complete', 'silent'],
+  )
+})
+test('PCM is stereo, normalized and volume scaling works', () => {
+  for (const file of ['attention', 'complete']) {
+    const bytes = checkWave(Buffer.from(mix('.', file, 100), 'base64'))
+    const half = checkWave(Buffer.from(mix('.', file, 50), 'base64'))
+    let max = 0
+    for (let i = 44; i < bytes.length; i += 2) {
+      max = Math.max(max, Math.abs(bytes.readInt16LE(i)))
+      assert.ok(Math.abs(half.readInt16LE(i) * 2 - bytes.readInt16LE(i)) <= 1)
+    }
+    assert.ok(max > 12000 && max < 21000)
+    assert.ok(bytes.length < 192044)
+    bytes[24] = 1
+    assert.throws(() => checkWave(bytes))
+  }
+})
+test('countdown applies only to completions, late replies navigate, folders require opt-in', () => {
+  const { core, sync, finish, packets, tick, click, actions } = rig({ countdown: 12, context: true })
+  sync([{ id, folder: 'A & B' }])
+  finish()
+  assert.match(packets.at(-1).xml, /progress status=/)
+  assert.match(packets.at(-1).xml, /A &amp; B · 0 秒/)
+  tick(13000)
+  click(0, 'expired')
+  assert.equal(actions[0][0].action, 'open')
+  sync([{ id, pending: q }])
+  assert.equal(core.cards.get(id).countdown, 0)
+  assert.doesNotMatch(packets.findLast((p) => p.op === 'show').xml, /progress|attribution/)
+  assert.equal(settings({ countdown: 999 }).countdown, 120)
+})
+test('muting excludes the session from both badge and tray totals without hiding its activity', () => {
+  const { sync, packets } = rig({ muted: [id] })
+  sync([
+    { id, unread: true, pending: q },
+    { id: 'B', unread: true },
+  ])
+  const state = packets.at(-1)
+  assert.equal(state.count, 1)
+  assert.equal(state.total, 1)
+  assert.equal(state.waiting, 0)
+  assert.equal(state.items.length, 2)
+  assert.equal(packets.length, 1)
+})

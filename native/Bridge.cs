@@ -1,0 +1,193 @@
+using System;
+using System.IO;
+using System.Text;
+using System.Threading;
+using System.Media;
+using System.Collections.Generic;
+using System.Globalization;
+using System.Diagnostics;
+using System.Windows.Forms;
+using System.Web.Script.Serialization;
+using Windows.Data.Xml.Dom;
+using Windows.UI.Notifications;
+
+namespace NotifyKit {
+  public class Row {
+    public string id,title;
+    public bool waiting,unread,running,failed,pinned,muted;
+  }
+  public class Packet {
+    public string op,token,xml,wave,sound;
+    public bool flash,tray,blink,stopFlash;
+    public int count,waiting,total,countdown;
+    public Row[] items=new Row[0];
+  }
+  static class Bridge {
+    static readonly object Gate=new object();
+    static readonly Encoding Utf8=new UTF8Encoding(false);
+    static readonly StreamWriter Out=new StreamWriter(Console.OpenStandardOutput(),Utf8){AutoFlush=true};
+    static readonly StreamReader In=new StreamReader(Console.OpenStandardInput(),Utf8);
+    const string Group="notify-kit";
+    static Shell shell;
+    static Control ui;
+    static ToastNotifier notifier;
+    static SoundPlayer player;
+    static readonly Dictionary<string,byte[]> buffers=new Dictionary<string,byte[]>();
+    static readonly Dictionary<string,System.Windows.Forms.Timer> timers=new Dictionary<string,System.Windows.Forms.Timer>();
+    public static void Emit(object value) {
+      lock(Gate) {
+        try { Out.WriteLine(new JavaScriptSerializer().Serialize(value)); } catch(IOException) {}
+      }
+    }
+    public static void Status(string text){Emit(new { type="status",message=text });}
+    public static void Action(string args,string draft) {
+      Post(delegate {
+        if(args.EndsWith(":open",StringComparison.Ordinal))shell.Raise();
+        Emit(new {type="activate",args=args,draft=draft});
+      });
+    }
+    static void Post(Action fn) {
+      try {
+        if(ui!=null && ui.IsHandleCreated) ui.BeginInvoke((MethodInvoker)delegate {
+          try {fn();} catch(Exception e) {Status("Windows 处理失败 · "+e.Message);}
+        });
+      } catch(InvalidOperationException) {}
+    }
+    static NotificationData Progress(int remaining,int total) {
+      var data=new NotificationData();
+      data.SequenceNumber=(uint)(1+total-remaining);
+      data.Values["remaining"]=((double)remaining/total).ToString("0.####",CultureInfo.InvariantCulture);
+      data.Values["seconds"]=remaining+" 秒";
+      return data;
+    }
+    static void CancelTimer(string token) {
+      System.Windows.Forms.Timer t;
+      if(!timers.TryGetValue(token,out t))return;
+      timers.Remove(token);
+      t.Stop();
+      t.Dispose();
+    }
+    static void Countdown(string token,int seconds) {
+      CancelTimer(token);
+      var clock=Stopwatch.StartNew();
+      var timer=new System.Windows.Forms.Timer{ Interval=1000 };
+      timers[token]=timer;
+      timer.Tick+=(sender,args)=>{
+        int left=seconds-(int)clock.Elapsed.TotalSeconds;
+        try {
+          if(left<=0) {
+            CancelTimer(token);
+            ToastNotificationManager.History.Remove(token,Group,Identity.Id);
+          } else if(notifier.Update(Progress(left,seconds),token,Group)!=NotificationUpdateResult.Succeeded) {
+            CancelTimer(token);
+          }
+        } catch(Exception) {CancelTimer(token);}
+      };
+      timer.Start();
+    }
+    static ToastNotification Parse(Packet data) {
+      var xml=new XmlDocument();
+      xml.LoadXml(data.xml);
+      var toast=new ToastNotification(xml);
+      toast.Tag=data.token;
+      toast.Group=Group;
+      toast.ExpirationTime=DateTimeOffset.Now.AddSeconds(data.countdown>0?data.countdown:86400);
+      if(data.countdown>0)toast.Data=Progress(data.countdown,data.countdown);
+      return toast;
+    }
+    static void StopSound() {
+      if (player==null)return;
+      player.Stop();
+      var buffer=player.Stream;
+      player.Dispose();
+      if(buffer!=null) buffer.Dispose();
+      player=null;
+    }
+    static void Dispatch(Packet data) {
+      if(data.op=="state") {shell.State(data);return;}
+      if(data.op=="raise") {shell.Raise();return;}
+      if(data.op=="dismiss") {
+        CancelTimer(data.token);
+        ToastNotificationManager.History.Remove(data.token,Group,Identity.Id);
+        return;
+      }
+      if(data.op!="show")return;
+      if(!String.IsNullOrEmpty(data.wave))buffers[data.sound]=Convert.FromBase64String(data.wave);
+      if(notifier==null || notifier.Setting!=NotificationSetting.Enabled) {
+        Status("请在 Windows 通知设置中启用 DSH Notify Kit");
+        return;
+      }
+      var toast=Parse(data);
+      toast.Failed+=(sender,failure)=>Status("Windows 未显示通知 · "+failure.ErrorCode.Message);
+      notifier.Show(toast);
+      if(data.countdown>0)Countdown(data.token,data.countdown);
+      if(data.flash) shell.Flash(true);
+      byte[] pcm;
+      if(data.sound!=null && buffers.TryGetValue(data.sound,out pcm)) {
+        StopSound();
+        player=new SoundPlayer(new MemoryStream(pcm,false));
+        player.Load();
+        player.Play();
+      }
+    }
+    static void Read() {
+      try {
+        string line;
+        var reader=new JavaScriptSerializer();
+        while((line=In.ReadLine())!=null) {
+          var msg=reader.Deserialize<Packet>(line);
+          if(msg!=null) Post(()=>Dispatch(msg));
+        }
+      } catch(Exception e) {Status("输入连接中断 · "+e.Message);}
+      finally { Post(()=>Application.ExitThread()); }
+    }
+    // This path creates in-memory WinRT objects without displaying anything or registering an identity.
+    static int Probe() {
+      string line;
+      var serializer=new JavaScriptSerializer();
+      while((line=In.ReadLine())!=null) {
+        var packet=serializer.Deserialize<Packet>(line);
+        var toast=Parse(packet);
+        if(!String.IsNullOrEmpty(packet.wave)) {
+          using(var buffer=new MemoryStream(Convert.FromBase64String(packet.wave)))
+          using(var sound=new SoundPlayer(buffer)) sound.Load();
+        }
+        Emit(new { type="probe",token=toast.Tag,group=toast.Group,xml=toast.Content.GetXml(),
+          progress=packet.countdown>0?toast.Data.Values["seconds"]:"" });
+      }
+      return 0;
+    }
+    [STAThread]
+    public static int Main(string[] args) {
+      try {
+        if(args.Length==1 && args[0]=="--probe")return Probe();
+        if(args.Length>0 && (args[0]=="--open" || args[0]=="--activate")) {
+          System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("dsh://open"){UseShellExecute=true});
+          return 0;
+        }
+        bool created;
+        using(var singleton=new Mutex(true,@"Local\DSH.NotifyKit.E7E668C4",out created)) {
+          if(!created){Status("已有运行中的 DSH Notify Kit");return 4;}
+          if(args.Length==1 && args[0]=="--cleanup"){Identity.Cleanup();return 0;}
+          if(args.Length!=2 || args[0]!="--host")return 2;
+          Application.EnableVisualStyles();
+          using(ui=new Control())
+          using(shell=new Shell(Int32.Parse(args[1])))
+          using(var identity=new Identity()) {
+            ui.CreateControl();
+            GC.KeepAlive(ui.Handle);
+            identity.Register();
+            notifier=ToastNotificationManager.CreateToastNotifier(Identity.Id);
+            Status(notifier.Setting==NotificationSetting.Enabled?"Windows 通知已就绪":"Windows 通知已关闭");
+            new Thread(Read){IsBackground=true}.Start();
+            Application.Run();
+            foreach(var id in new List<string>(timers.Keys)) CancelTimer(id);
+            StopSound();
+            try {ToastNotificationManager.History.RemoveGroup(Group,Identity.Id);} catch {}
+          }
+        }
+        return 0;
+      } catch(Exception e) {Status("Windows 通知异常 · "+e.Message);return 1;}
+    }
+  }
+}
