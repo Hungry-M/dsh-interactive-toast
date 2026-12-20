@@ -6,7 +6,7 @@ import { randomUUID } from 'node:crypto'
 import { setTimeout as pause } from 'node:timers/promises'
 import { settings } from '../lib/content.js'
 
-function client(pending, conflict = false, app = {}, config = {}) {
+function client(pending, conflict = false, app = {}, config = {}, route = () => ({ native: true })) {
   let plugin, wake, snapshot, dictionaries, change
   let lang = 'zh'
   const disposers = []
@@ -98,7 +98,7 @@ function client(pending, conflict = false, app = {}, config = {}) {
               wake = (msg) => end({ ok: true, value: msg })
             })
           if (cmd === 'sync') snapshot = payload
-          return { ok: true, value: { config: settings(config), status: 'ok' } }
+          return { ok: true, value: { config: settings(config), status: 'ok', badge: route() } }
         },
       },
     },
@@ -295,7 +295,7 @@ test('approval scope, answerability and length limit are checked again at activa
   )
 })
 
-test('DSH owns its taskbar badge with the tray off and clears it on answer or teardown', async (t) => {
+test('DSH owns its native fallback with the tray off and clears it on answer or teardown', async (t) => {
   const calls = []
   const pending = { kind: 'question', questions: [{ id: 'q', question: 'test' }] }
   const view = client(
@@ -314,7 +314,6 @@ test('DSH owns its taskbar badge with the tray off and clears it on answer or te
   t.after(view.stop)
   await pause(165)
   assert.deepEqual(calls, [1])
-  assert.equal(view.snapshot().appliedBadge, 1)
   view.locale('en')
   await pause(165)
   assert.deepEqual(calls, [1])
@@ -388,5 +387,42 @@ test('a rejected badge does not interrupt chat synchronization or notifications'
   await pause(165)
   assert.equal(view.snapshot().lang, 'en')
   assert.ok(calls >= 1)
-  assert.equal(view.snapshot().appliedBadge, 0)
+  assert.equal(view.snapshot().cleared, 0)
+})
+test('HD makes no native writes and the fallback only hands back control after clear', async (t) => {
+  const calls = []
+  let route = { native: false },
+    finish
+  const view = client(
+    { kind: 'question' },
+    false,
+    {
+      async setAppBadge(n) {
+        calls.push(n)
+      },
+      clearAppBadge() {
+        calls.push(0)
+        return new Promise((resolve) => {
+          finish = resolve
+        })
+      },
+    },
+    {},
+    () => route,
+  )
+  t.after(view.stop)
+  await pause(170)
+  assert.deepEqual(calls, [])
+  route = { native: true }
+  await view.respond('badge')
+  assert.deepEqual(calls, [1])
+  route = { native: false, clear: 11 }
+  await view.respond('badge')
+  assert.deepEqual(calls, [1, 0])
+  assert.equal(view.snapshot().cleared, 0)
+  finish()
+  await pause(20)
+  assert.equal(view.snapshot().cleared, 11)
+  assert.equal(view.snapshot().nativeBusy, false)
+  assert.deepEqual(view.actions, [])
 })

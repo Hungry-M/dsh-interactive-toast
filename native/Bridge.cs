@@ -18,8 +18,8 @@ namespace InteractiveToast {
   }
   public class Packet {
     public string op,token,xml,wave,sound,lang;
-    public bool flash,tray,blink,stopFlash;
-    public int count,waiting,total,countdown,sharpCount;
+    public bool flash,tray,blink,stopFlash,probeOnly,stopBadge;
+    public int count,waiting,total,countdown,sharpCount,badgeTicket;
     public Row[] items=new Row[0];
   }
   static class Bridge {

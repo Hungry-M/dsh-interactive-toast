@@ -9,7 +9,7 @@ DSH Interactive Toast 以独立仓库开发，按 DeepSeek Harness 的公开接�
 | [Jae1010 / dsh-session-toast-notification 1.1.12](https://github.com/Jae1010/dsh-session-toast-notification/tree/53fe401608cac43cd3903fe52e820701097170ce) | 按会话静音、通知内授权、托盘查漏 | `client.js` 读取 DSH 当前请求，`lib/content.js` 生成审批按钮。独立托盘悬停预览至多两个标题，右键查看分组列表。 |
 | [KeS1Ke / @kesike/reminder-dsh 0.2.7](https://github.com/KeS1Ke/reminder-dsh/blob/44cda188a963921f02baaf3dc8a4e182fabfbebe/README.zh-CN.md) | 完成后直接续聊、Windows 原生激活、可独立使用角标 | `native/Activation.cs` 接收按钮和文字，`lib/coordinator.js` 核对通知与会话。完成预览只取末条助手消息的开头。 |
 | [game25011 / dsh-notify-lite 0.6.1](https://github.com/game25011/dsh-notify-lite/tree/04c595c55e98a27a40a6c42666547ba26fa4cab4) | 主会话去重、前台避让、连续目标合并、通知倒计时 | `lib/coordinator.js` 合并未读与待办，`native/Bridge.cs` 在开启自动清除时更新原生进度条。 |
-| [ahian-lee / @ahian-lee/dsh-attention-notifier 0.5.1](https://github.com/ahian-lee/dsh-attention-notifier/tree/ed38d802a9253bff8c233e2bad08dc409691cc86) | 完成和等待操作使用不同声音、任务栏闪烁与数字角标 | `scripts/tones.js` 合成两段原创 WAV，`native/Shell.cs` 用 FlashWindowEx 请求闪烁，主图标数字由 DSH 窗口设置。 |
+| [ahian-lee / @ahian-lee/dsh-attention-notifier 0.5.1](https://github.com/ahian-lee/dsh-attention-notifier/tree/ed38d802a9253bff8c233e2bad08dc409691cc86) | 完成和等待操作使用不同声音、任务栏闪烁与数字角标 | `scripts/tones.js` 合成两段原创 WAV，`native/Shell.cs` 用 FlashWindowEx 请求闪烁，主图标优先使用高清角标。 |
 
 ## Codex 桌面端行为
 
@@ -36,9 +36,9 @@ DSH Interactive Toast 以独立仓库开发，按 DeepSeek Harness 的公开接�
 
 - [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness)。针对 DSH 0.3.0-rc.3 和 rc.4 核对了 `session/event`、`uiSession.sessionStatus`、`uiWorkspace.openSession`、`remote.session.prompt`、PendingApproval 和 PendingQuestion。客户端用 DSH 插槽挂载，宿主与客户端使用自带 RPC。
 - [Windows 应用通知结构](https://learn.microsoft.com/en-us/windows/apps/develop/notifications/app-notifications/app-notifications-schema)、[进度条](https://learn.microsoft.com/en-us/uwp/schemas/tiles/toastschema/element-progress)、[激活回调](https://learn.microsoft.com/en-us/windows/win32/api/notificationactivationcallback/nf-notificationactivationcallback-inotificationactivationcallback-activate)、[快捷方式激活属性](https://learn.microsoft.com/en-us/windows/win32/properties/props-system-appusermodel-toastactivatorclsid)。
-- [应用角标接口](https://www.w3.org/TR/badging/)。DSH 客户端通过 `navigator.setAppBadge()` 和 `navigator.clearAppBadge()` 控制主图标上的数字。辅助进程单独管理可选托盘图标。Windows 的 [SetOverlayIcon](https://learn.microsoft.com/en-us/windows/win32/api/shobjidl_core/nf-shobjidl_core-itaskbarlist3-setoverlayicon) 要求调用进程与任务栏按钮所属应用相关联。实测独立进程直接操作 DSH 主窗口时返回 `0x80004005`。
+- [应用角标接口](https://www.w3.org/TR/badging/)。DSH 客户端通过 `navigator.setAppBadge()` 和 `navigator.clearAppBadge()` 设置与清除原生回退角标。辅助进程单独管理可选托盘图标。Windows 的 [SetOverlayIcon](https://learn.microsoft.com/en-us/windows/win32/api/shobjidl_core/nf-shobjidl_core-itaskbarlist3-setoverlayicon) 要求调用进程与任务栏按钮所属应用相关联。实测独立进程直接操作 DSH 主窗口时返回 `0x80004005`。
 - [WAVEFORMATEX](https://learn.microsoft.com/en-us/windows/win32/api/mmreg/ns-mmreg-waveformatex) 和 [SoundPlayer](https://learn.microsoft.com/en-us/dotnet/api/system.media.soundplayer)。
 - 仓库从空目录初始化，未复制四个项目的实现或素材。代码和合成音效采用 [MIT](LICENSE)。将来若引入第三方源码或资源，按对应文件的许可保留作者、版权、许可文本和来源提交。参考 [GitHub 的 fork 关系说明](https://docs.github.com/en/pull-requests/reference/forks) 与 [MIT 许可原文](https://opensource.org/license/mit)。
 
-- [Electron 44.11.5 的角标绘制](https://github.com/electron/electron/blob/v44.11.5/shell/browser/browser_win.cc#L604-L655)和[任务栏图标缩放](https://github.com/electron/electron/blob/v44.11.5/shell/browser/ui/win/taskbar_host.cc#L189-L239)使用固定的 16 像素画布。高清增强使用独立实现，在原位置按物理像素绘制。
+- [Electron 44.11.5 的角标绘制](https://github.com/electron/electron/blob/v44.11.5/shell/browser/browser_win.cc#L604-L655)和[任务栏图标缩放](https://github.com/electron/electron/blob/v44.11.5/shell/browser/ui/win/taskbar_host.cc#L189-L239)使用固定的 16 像素画布。高清模式直接按物理像素绘制，原生角标仅在高清关闭或不可用时显示。
 - [Windows UI Automation](https://learn.microsoft.com/en-us/dotnet/framework/ui-automation/ui-automation-overview) 用于在任务栏范围内定位 DSH 按钮。[分层窗口](https://learn.microsoft.com/en-us/windows/win32/winmsg/window-features#layered-windows) 搭配透明、不激活样式让鼠标操作穿透。

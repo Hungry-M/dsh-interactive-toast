@@ -357,12 +357,12 @@ test('one unread session counts once, acknowledgement only removes that one', ()
     { id, unread: true, pending: q },
     { id: 'B', unread: true },
   ])
-  assert.equal(packets.at(-1).count, 2)
+  assert.equal(packets.at(-1).total, 2)
   sync([
     { id, unread: false, pending: q },
     { id: 'B', unread: false },
   ])
-  assert.equal(packets.at(-1).count, 1)
+  assert.equal(packets.at(-1).total, 1)
 })
 test('no duplicate for active goal, stopped or short turns', () => {
   const { core, events, finish } = rig()
@@ -419,7 +419,7 @@ test('countdown applies only to completions, late replies navigate, folders requ
   assert.equal(settings({ countdown: 999 }).countdown, 120)
 })
 test('muting excludes the session from both badge and tray totals without hiding its activity', () => {
-  const { sync, packets } = rig({ muted: [id] })
+  const { sync, packets } = rig({ muted: [id], tray: true })
   sync([
     { id, unread: true, pending: q },
     { id: 'B', unread: true },
@@ -557,32 +557,87 @@ test('tray counts are independent of the host badge preference', () => {
       assert.equal(shell.total, 1)
     }
 })
-test('HD follows a confirmed native count and stops on mismatch, mute, clear or opt-out', () => {
-  for (const tray of [true, false]) {
-    const { sync, packets, core } = rig({ tray })
-    const rows = [
-      { id, unread: true, pending: q },
-      { id: 'B', unread: true },
-    ]
-    const value = () => packets.filter((p) => p.op === 'state').at(-1).sharpCount
-    sync(rows)
-    assert.equal(value(), 0)
-    sync(rows, { appliedBadge: 2 })
-    assert.equal(value(), 2)
-    core.cfg.muted = ['B']
-    core.shell()
-    assert.equal(value(), 0)
-    sync(rows, { appliedBadge: 1 })
-    assert.equal(value(), 1)
-    core.cfg.sharpBadge = false
-    core.shell()
-    assert.equal(value(), 0)
-    core.cfg.sharpBadge = true
-    core.cfg.badge = false
-    core.shell()
-    assert.equal(value(), 0)
-    core.cfg.badge = true
-    sync([], { appliedBadge: 1 })
-    assert.equal(value(), 0)
-  }
+test('high-DPI rendering is primary, with no tray and no native underlay by default', () => {
+  const { core, sync, packets } = rig()
+  const rows = [
+    { id, unread: true, pending: q },
+    { id: 'B', unread: true },
+  ]
+  sync(rows)
+  assert.equal(core.cfg.badge, true)
+  assert.equal(core.cfg.sharpBadge, true)
+  assert.equal(core.cfg.tray, false)
+  const state = () => packets.filter((p) => p.op === 'state').at(-1)
+  assert.equal(state().sharpCount, 2)
+  assert.equal(state().probeOnly, false)
+  assert.equal(state().count, 0)
+  assert.equal(core.badge.client('primary').native, false)
+  const first = state().badgeTicket
+  core.cfg.muted = ['B']
+  core.shell()
+  assert.equal(state().sharpCount, 1)
+  core.activate({ type: 'badge', ticket: first, ready: false })
+  assert.equal(core.badge.client('primary').native, false)
+  sync([])
+  assert.equal(state().sharpCount, 0)
+  core.activate({ type: 'badge', ticket: first, ready: true })
+  assert.equal(core.badge.client('primary').native, false)
+})
+test('a lost target falls back and needs explicit native clear before recovery', () => {
+  const { core, sync, packets, actions } = rig()
+  const rows = [{ id, unread: true }]
+  const state = () => packets.filter((p) => p.op === 'state').at(-1)
+  const report = (ready) => core.activate({ type: 'badge', ticket: state().badgeTicket, ready })
+  sync(rows)
+  report(true)
+  assert.equal(core.badge.client('primary').native, false)
+  report(false)
+  assert.equal(core.badge.client('primary').native, true)
+  assert.equal(state().probeOnly, true)
+  assert.equal(actions.at(-1)[0].action, 'badge')
+  sync(rows, { nativeBusy: true })
+  report(true)
+  const move = core.badge.client('primary')
+  assert.equal(move.native, false)
+  assert.ok(move.clear)
+  assert.equal(state().probeOnly, true)
+  sync(rows, { nativeBusy: true, cleared: move.clear })
+  assert.equal(state().probeOnly, true)
+  sync(rows, { nativeBusy: false, cleared: move.clear - 1 })
+  assert.equal(state().probeOnly, true)
+  sync(rows, { nativeBusy: false, cleared: move.clear })
+  assert.equal(state().probeOnly, false)
+  assert.equal(state().sharpCount, 1)
+  assert.equal(core.badge.client('primary').native, false)
+})
+test('turning HD off waits for hide, and losing the helper restores native', () => {
+  const { core, sync, packets } = rig()
+  const state = () => packets.filter((p) => p.op === 'state').at(-1)
+  sync([{ id, unread: true }])
+  core.cfg.sharpBadge = false
+  core.shell()
+  assert.equal(state().stopBadge, true)
+  assert.equal(state().sharpCount, 0)
+  assert.equal(core.badge.client('primary').native, false)
+  core.activate({ type: 'badge', ticket: state().badgeTicket, ready: false })
+  assert.equal(core.badge.client('primary').native, true)
+  core.cfg.sharpBadge = true
+  core.shell()
+  assert.equal(state().probeOnly, true)
+  core.badge.worker(false)
+  assert.equal(state().sharpCount, 0)
+  assert.equal(core.badge.client('primary').native, true)
+  core.badge.worker(true)
+  assert.equal(state().probeOnly, true)
+  core.cfg.badge = false
+  core.shell()
+  assert.equal(state().sharpCount, 0)
+  assert.equal(core.badge.client('primary').native, false)
+})
+test('existing tray opt-in is retained and HD can be disabled separately', () => {
+  const { core, sync, packets } = rig({ tray: true, sharpBadge: false })
+  sync([{ id, unread: true }])
+  assert.equal(packets.at(-1).count, 1)
+  assert.equal(packets.at(-1).sharpCount, 0)
+  assert.equal(core.badge.client('primary').native, true)
 })

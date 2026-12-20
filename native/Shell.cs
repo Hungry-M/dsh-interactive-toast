@@ -126,7 +126,7 @@ namespace InteractiveToast {
       return value.Substring(0,keep)+"…";
     }
     public void State(Packet packet) {
-      badge.UpdateCount(packet.sharpCount);
+      badge.Update(packet);
       bool languageChanged=current==null || current.lang!=packet.lang;
       current=packet;
       if(packet.stopFlash) Flash(false);

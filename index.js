@@ -26,6 +26,9 @@ export function apply(ctx) {
     (event) => core.activate(event),
     (s) => {
       status = s
+      if (['dit:helperExit', 'dit:startError', 'dit:another'].some((key) => s.startsWith(key)))
+        core.badge.worker(false)
+      if (s === 'dit:ready' || s === 'dit:disabled') core.badge.worker(true)
     },
   )
   const core = new Coordinator(config, native.send, deliver)
@@ -68,8 +71,8 @@ export function apply(ctx) {
       if (signal.aborted) cancel()
     })
   }
-  function preferences() {
-    return { config: core.cfg, status }
+  function preferences(client) {
+    return { config: core.cfg, status, badge: core.badge.client(client) }
   }
   ctx.connection.rpc.handle(channel, async (method, data, signal, peer) => {
     try {
@@ -79,7 +82,7 @@ export function apply(ctx) {
       switch (method) {
         case 'sync':
           core.sync(data)
-          value = preferences()
+          value = preferences(data.client)
           break
         case 'listen':
           value = await listen(data.client, signal)
@@ -105,7 +108,7 @@ export function apply(ctx) {
           }
           core.cfg = next
           core.shell()
-          value = preferences()
+          value = preferences(data.client)
           break
         }
         case 'wave':

@@ -266,8 +266,8 @@ window.__ModuleLoader__.load({
       ],
       sharpBadge: ['高清角标', 'High-DPI badge'],
       sharpBadgeNote: [
-        '在高缩放屏幕上用可穿透的高清数字覆盖原角标。无法确认位置时保留系统角标',
-        'Sharpen the existing badge with a click-through layer. Keep the native badge if its position is uncertain.',
+        '按屏幕缩放比例独立绘制数字。无法定位或绘制时自动改用系统角标',
+        'Draw the number at display resolution. Fall back to the native badge when placement or drawing fails.',
       ],
       waiting: ['只在待操作时', 'Needs input'],
       all: ['所有横幅', 'All banners'],
@@ -395,17 +395,31 @@ window.__ModuleLoader__.load({
         if (!res.ok) throw Error(res.error?.message || 'dit:disconnected')
         return res.value
       }
-      // The DSH window owns this badge. A separate Win32 helper cannot reliably
-      // set an overlay on another process's taskbar button.
+      // Only DSH can set its own native fallback. Never put it under the HD layer.
       function countChats(rows, config) {
         return rows.filter((r) => (r.pending || r.unread) && !config?.muted.includes(r.id)).length
       }
       let applied = 0,
         wanted = 0,
+        clearRequest = 0,
+        cleared = 0,
         writing = false
+      function confirmClear() {
+        if (
+          writing ||
+          applied ||
+          wanted ||
+          !clearRequest ||
+          cleared === clearRequest ||
+          abort.signal.aborted
+        )
+          return
+        cleared = clearRequest
+        void Promise.resolve().then(() => sync())
+      }
       async function badge(value) {
         wanted = abort.signal.aborted ? 0 : value
-        if (writing || wanted === applied) return
+        if (writing || wanted === applied) return confirmClear()
         writing = true
         try {
           while (wanted !== applied) {
@@ -419,18 +433,18 @@ window.__ModuleLoader__.load({
             if (next) await navigator.setAppBadge(next)
             else await navigator.clearAppBadge()
             applied = next
-            // Confirm the native write before the helper attempts to sharpen its pixels.
-            if (next && state.config?.sharpBadge) void sync()
           }
           if (!abort.signal.aborted && state.badgeError) update({ badgeError: false })
         } catch {
           if (!abort.signal.aborted && !state.badgeError) update({ badgeError: true })
         } finally {
           writing = false
+          confirmClear()
         }
       }
-      function syncBadge(config) {
-        void badge(config?.badge ? countChats(state.rows, config) : 0)
+      function syncBadge({ config, badge: route }) {
+        clearRequest = route?.clear || 0
+        void badge(config?.badge && route?.native === true ? countChats(state.rows, config) : 0)
       }
       let syncing = false,
         queued = false,
@@ -492,11 +506,12 @@ window.__ModuleLoader__.load({
             focused,
             rows: report,
             lang: currentLanguage(ctx),
-            appliedBadge: applied,
+            nativeBusy: Boolean(applied || wanted || writing),
+            cleared,
           })
           if (rev === changes && !abort.signal.aborted) {
             update(prefs)
-            syncBadge(prefs.config)
+            syncBadge(prefs)
           }
           bindShortcut(prefs.config?.shortcut !== false)
         } catch (e) {
@@ -514,11 +529,14 @@ window.__ModuleLoader__.load({
         const config = { ...state.config, ...patch },
           rev = ++changes
         update({ config, error: '' })
-        syncBadge(config)
+        if (!config.badge) void badge(0)
         writes = writes
           .then(() => rpc('save', { config }))
           .then((prefs) => {
-            if (rev === changes) update(prefs)
+            if (rev === changes) {
+              update(prefs)
+              syncBadge(prefs)
+            }
           })
           .catch((e) => {
             warn(e)
@@ -538,6 +556,10 @@ window.__ModuleLoader__.load({
                 timer = null
                 void sync()
               }
+              continue
+            }
+            if (msg.action === 'badge') {
+              void sync()
               continue
             }
             if (msg.action === 'center') update({ opened: true })

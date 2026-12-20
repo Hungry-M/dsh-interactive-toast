@@ -11,8 +11,8 @@ using System.Windows.Automation;
 #endif
 
 namespace InteractiveToast {
-  // DSH owns the real badge. This optional, input-transparent surface only
-  // sharpens its existing disc on a positively identified high-DPI task button.
+  // Draw at display resolution on the verified DSH task button. The browser
+  // owns the native fallback and explicitly hands back control before drawing.
   sealed class BadgeLayer : NativeWindow, IDisposable {
     [StructLayout(LayoutKind.Sequential)]
     struct Blend { public byte operation,flags,opacity,alpha; }
@@ -28,10 +28,6 @@ namespace InteractiveToast {
     [DllImport("user32.dll")] static extern bool SetWindowPos(IntPtr hwnd,IntPtr after,int x,int y,int width,int height,int flags);
     [DllImport("user32.dll")] static extern IntPtr SetThreadDpiAwarenessContext(IntPtr context);
     [DllImport("user32.dll")] static extern uint GetDpiForWindow(IntPtr hwnd);
-    [DllImport("user32.dll")] static extern IntPtr GetDC(IntPtr hwnd);
-    [DllImport("user32.dll")] static extern int ReleaseDC(IntPtr hwnd,IntPtr dc);
-    [DllImport("user32.dll")] static extern bool ScreenToClient(IntPtr hwnd,ref Point pt);
-    [DllImport("gdi32.dll")] static extern uint GetPixel(IntPtr dc,int x,int y);
     [DllImport("gdi32.dll")] static extern IntPtr CreateCompatibleDC(IntPtr dc);
     [DllImport("gdi32.dll")] static extern bool DeleteDC(IntPtr dc);
     [DllImport("gdi32.dll")] static extern IntPtr SelectObject(IntPtr dc,IntPtr obj);
@@ -42,15 +38,14 @@ namespace InteractiveToast {
     const int Layered=0x80000, Transparent=0x20, ToolWindow=0x80, NoActivate=0x08000000;
     const int KeepSize=1, KeepLocation=2, DontActivate=16, Show=64, NoOwnerZOrder=512;
     const int Previous=3, Root=2;
-    static bool IsInk(uint color) {
-      return Math.Abs((int)(color & 255)-38)<=2 && Math.Abs((int)((color>>8)&255)-37)<=2 &&
-        Math.Abs((int)((color>>16)&255)-45)<=2;
-    }
     readonly System.Windows.Forms.Timer timer=new System.Windows.Forms.Timer{Interval=120};
     readonly Stopwatch clock=Stopwatch.StartNew();
-    int count, painted, misses;
+    int count, painted, ticket;
+    bool probeOnly;
+    bool? reported;
+    long firstAttempt, readySince, waitForFade;
     IntPtr paintedShell;
-    long heartbeat, retry, nextSearch;
+    long heartbeat, retry, nextSearch, nextRefresh;
     Rectangle position;
     sealed class Hit {
       public IntPtr shell;
@@ -59,32 +54,65 @@ namespace InteractiveToast {
     }
     volatile Hit hit;
     volatile bool searching;
-    public BadgeLayer() {timer.Tick+=(s,e)=>Refresh();}
-    public void UpdateCount(int next) {
-      heartbeat=clock.ElapsedMilliseconds;
-#if !TASKBAR_UIA
-      next=0;
-#endif
-      if(count==next)return;
-      count=next;
-      misses=0;
+    public BadgeLayer() {timer.Tick+=(s,e)=>Tick();}
+    void Tick() {
+      // Explorer can bring the taskbar above the disc between two layout
+      // checks. Only re-check Z order at frame cadence while a number is
+      // visible. Do not run UI Automation or repaint at that frequency.
+      if(painted!=0 && clock.ElapsedMilliseconds<nextRefresh &&
+         GetWindow(paintedShell,Previous)==Handle)return;
+      Refresh();
+    }
+    void Report(bool ready) {
+      if(reported==ready)return;
+      reported=ready;
+      Bridge.Emit(new {type="badge",ticket=ticket,ready=ready});
+    }
+    void Stop() {
       Hide();
-      retry=nextSearch=0;
+      timer.Stop();
+      hit=null;
+    }
+    void Unavailable() {
+      bool wasVisible=painted!=0;
+      Hide();
+      readySince=0;
+      if(probeOnly || (!wasVisible && clock.ElapsedMilliseconds-firstAttempt<600))return;
+      // Latch the failure. A new probe ticket is required before recovery.
+      timer.Stop();
+      Report(false);
+    }
+    public void Update(Packet data) {
+      long now=heartbeat=clock.ElapsedMilliseconds;
+      if(ticket==data.badgeTicket && timer.Enabled)return;
+      if(probeOnly && !data.probeOnly)waitForFade=now+650;
+      ticket=data.badgeTicket;
+      count=data.sharpCount;
+      probeOnly=data.probeOnly;
+      reported=null;
+      readySince=retry=nextSearch=0;
+      firstAttempt=Math.Max(now,waitForFade);
       if(count<=0) {
-        timer.Stop();
-        hit=null;
-      } else {
-        timer.Start();
-        Refresh();
+        Stop();
+        if(data.stopBadge)Report(false);
+        return;
       }
+#if TASKBAR_UIA
+      if(probeOnly)Hide();
+      timer.Start();
+      Refresh();
+#else
+      if(!probeOnly)Report(false);
+#endif
     }
     public void Dispose() {
+      Stop();
       timer.Dispose();
-      Hide();
     }
     void Hide() {
       if(Handle!=IntPtr.Zero) DestroyHandle();
       painted=0;
+      if(timer.Enabled && timer.Interval!=120)timer.Interval=120;
     }
     protected override void WndProc(ref Message m) {
       if(m.Msg==0x84) {m.Result=new IntPtr(-1);return;} // HTTRANSPARENT
@@ -109,6 +137,17 @@ namespace InteractiveToast {
       return name=="DeepSeek Harness - 1 个运行窗口" || name=="DeepSeek Harness - 1 running window";
     }
 #if TASKBAR_UIA
+    long checkSettings;
+    bool disabled;
+    bool BadgesDisabled() {
+      long now=clock.ElapsedMilliseconds;
+      if(now<checkSettings)return disabled;
+      const string key=@"HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced";
+      disabled=Object.Equals(Microsoft.Win32.Registry.GetValue(key,"TaskbarBadges",1),0) ||
+        Object.Equals(Microsoft.Win32.Registry.GetValue(key,"TaskbarSmallIcons",0),1);
+      checkSettings=now+5000;
+      return disabled;
+    }
     AutomationElement last;
     IntPtr lastShell;
     Rectangle Locate(IntPtr shell) {
@@ -153,6 +192,7 @@ namespace InteractiveToast {
           Bounds b;
           if(old==IntPtr.Zero || shell==IntPtr.Zero || !IsWindowVisible(shell) ||
              !GetWindowRect(shell,out b)) {hit=null;return;}
+          if(BadgesDisabled()) {hit=null;return;}
           var bar=Rectangle.FromLTRB(b.left,b.top,b.right,b.bottom);
           var area=Layout(Locate(shell),bar,(int)GetDpiForWindow(shell));
           hit=area.IsEmpty?null:new Hit{area=area,shell=shell,at=clock.ElapsedMilliseconds};
@@ -165,31 +205,11 @@ namespace InteractiveToast {
 #endif
     }
 
-    // Sample only the expected ink inside the DSH task button on attachment.
-    // Never read a desktop bitmap or retain pixel data. A hidden/disabled
-    // system badge, different theme or unknown layout keeps the native path.
-    static bool NativeDisc(IntPtr task,Rectangle area,int count) {
-      int r=area.Width/2;
-      var c=new Point(area.Left+r,area.Top+r);
-      if(!ScreenToClient(task,ref c))return false;
-      var dc=GetDC(task);
-      if(dc==IntPtr.Zero)return false;
-      try {
-        // The native 99+ spans the full horizontal diameter.
-        if(count>99) {
-          int dx=(int)Math.Round(r*.50),dy=(int)Math.Round(r*.62);
-          return IsInk(GetPixel(dc,c.X-dx,c.Y-dy)) && IsInk(GetPixel(dc,c.X+dx-1,c.Y-dy)) &&
-                 IsInk(GetPixel(dc,c.X-dx,c.Y+dy-1)) && IsInk(GetPixel(dc,c.X+dx-1,c.Y+dy-1));
-        }
-        int d=(int)Math.Round(r*.76);
-        return IsInk(GetPixel(dc,c.X-d,c.Y)) && IsInk(GetPixel(dc,c.X+d-1,c.Y)) &&
-               IsInk(GetPixel(dc,c.X,c.Y-d)) && IsInk(GetPixel(dc,c.X,c.Y+d-1));
-      } finally {ReleaseDC(task,dc);}
-    }
     void Refresh() {
       long now=clock.ElapsedMilliseconds;
-      if(now-heartbeat>35000){UpdateCount(0);return;}
-      if(now<retry)return;
+      nextRefresh=now+120;
+      if(now-heartbeat>35000){Stop();return;}
+      if(now<retry || (!probeOnly && now<waitForFade))return;
       IntPtr old=IntPtr.Zero;
       try {
         if(now>=nextSearch) {
@@ -197,27 +217,30 @@ namespace InteractiveToast {
           nextSearch=now+(hit==null && nextSearch!=0?950:320);
         }
         var t=hit;
-        if(t==null || now-t.at>750){Hide();return;}
+        if(t==null || now-t.at>750){Unavailable();return;}
         old=SetThreadDpiAwarenessContext(new IntPtr(-4));
         Rectangle a=t.area;
         var task=WindowFromPoint(new Point(a.Left+a.Width/2,a.Top+a.Height/2));
         if(old==IntPtr.Zero || task==IntPtr.Zero || GetAncestor(task,Root)!=t.shell ||
            GetAncestor(WindowFromPoint(a.Location),Root)!=t.shell ||
            GetAncestor(WindowFromPoint(new Point(a.Right-1,a.Bottom-1)),Root)!=t.shell) {
-          Hide(); return;
+          Unavailable();return;
         }
-        if(position!=a || painted!=count || paintedShell!=t.shell) {
+        if(probeOnly) {
+          // Only request a switch back after Explorer has settled. Continue
+          // to hold off painting until the client confirms native clear.
+          if(readySince==0 || position!=a)readySince=now;
+          position=a;
+          if(now-readySince>=650)Report(true);
+          return;
+        }
+        if(position!=a || paintedShell!=t.shell || Handle==IntPtr.Zero) {
           Hide();
-          // During Explorer's fade-in the four samples still include the
-          // application icon. Retry on the next frame, then back off on a
-          // persistent mismatch instead of continuously sampling the button.
-          if(!NativeDisc(task,a,count)) {
-            if(++misses>=5)retry=now+2000;
-            return;
-          }
-          misses=0;
           CreateHandle(new CreateParams{Style=unchecked((int)0x80000000),
             ExStyle=Layered|Transparent|ToolWindow|NoActivate,X=a.X,Y=a.Y,Width=a.Width,Height=a.Height});
+        }
+        // Replace the bitmap in place when only the number changes.
+        if(painted!=count) {
           Paint(a,count);
           position=a;
           paintedShell=t.shell;
@@ -227,8 +250,11 @@ namespace InteractiveToast {
         var above=GetWindow(t.shell,Previous);
         if(above==Handle && !IsWindowVisible(Handle))above=GetWindow(Handle,Previous);
         if(above!=Handle && !SetWindowPos(Handle,above==IntPtr.Zero?new IntPtr(-1):above,0,0,0,0,
-          KeepSize|KeepLocation|DontActivate|NoOwnerZOrder|Show)) Hide();
-      } catch {Hide();retry=now+3000;}
+          KeepSize|KeepLocation|DontActivate|NoOwnerZOrder|Show)) {Unavailable();return;}
+        if(!IsWindowVisible(Handle)){Unavailable();return;}
+        if(timer.Interval!=16)timer.Interval=16;
+        Report(true);
+      } catch {Unavailable();retry=now+500;}
       finally {if(old!=IntPtr.Zero) SetThreadDpiAwarenessContext(old);}
     }
     internal static Bitmap Draw(int side,int n) {
