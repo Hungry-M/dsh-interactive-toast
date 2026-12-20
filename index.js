@@ -92,7 +92,8 @@ export function apply(ctx) {
           for (const [id, card] of core.cards) {
             const disabled = card.waiting
               ? card.kind === 'approval'
-                ? !next.permissions || (!next.interactive && card.buttons.length)
+                ? !next.permissions ||
+                  (!next.interactive && card.buttons.some((b) => b.action === 'allow'))
                 : !next.questions
               : next.mode === 'off' || (!next.reply && card.input) || (!next.context && card.context)
             if (

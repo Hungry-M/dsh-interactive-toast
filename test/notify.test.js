@@ -202,7 +202,10 @@ test('no text fallback and title only privacy', () => {
     completion('A', 'completed', 'private', settings({ body: 'title' })).body,
     /private/,
   )
-  assert.equal(requestCard('S', approval, settings({ body: 'title' })).buttons.length, 0)
+  assert.deepEqual(
+    requestCard('S', approval, settings({ body: 'title' })).buttons.map((b) => b.action),
+    ['open'],
+  )
 })
 test('escape XML in the title and exclude question details', () => {
   const card = requestCard('A&B', { ...q, options: ['<open>', '""]>'] }, settings())
@@ -272,7 +275,10 @@ test('the approval toggle never suppresses a question and the question switch le
     { id: 'B', pending: approval },
   ])
   assert.equal(a.core.cards.get(id).dismiss, true)
-  assert.equal(a.core.cards.get('B').buttons.length, 0)
+  assert.deepEqual(
+    a.core.cards.get('B').buttons.map((b) => b.action),
+    ['open'],
+  )
   const b = rig({ questions: false })
   b.sync([
     { id, pending: q },
@@ -424,4 +430,100 @@ test('muting excludes the session from both badge and tray totals without hiding
   assert.equal(state.waiting, 0)
   assert.equal(state.items.length, 2)
   assert.equal(packets.length, 1)
+})
+
+test('an outstanding request first seen in its active chat is sent once when leaving', () => {
+  for (const pending of [q, approval, { ...q, kind: 'plan-review' }]) {
+    for (const away of [
+      { active: 'B', focused: true },
+      { active: id, focused: false },
+    ]) {
+      const { core, packets, sync, click, actions } = rig()
+      const here = { active: id, focused: true }
+      const rows = [{ id, pending }, { id: 'B' }]
+      for (let i = 0; i < 4; i++) sync(rows, here)
+      assert.equal(core.cards.size, 0)
+      const before = packets.filter((x) => x.op === 'show').length
+      sync(rows, away)
+      assert.equal(before, 0)
+      assert.ok(core.cards.get(id)?.waiting)
+      assert.equal(core.cards.get(id)?.key, pending.key)
+      if (pending.kind === 'approval')
+        assert.deepEqual(
+          core.cards.get(id).buttons.map((b) => b.action),
+          ['deny', 'allow'],
+        )
+      sync(rows, away)
+      click('open')
+      assert.deepEqual(actions[0][0], { id, action: 'open' })
+      sync(rows, here)
+      sync(rows, away)
+      assert.equal(packets.filter((x) => x.op === 'show').length, 1)
+    }
+  }
+})
+test('a hidden request cannot outlive the request, ignore mute or resurface after dismissal', () => {
+  const here = { focused: true, active: id }
+  const away = { focused: true, active: 'B' }
+  for (const config of [{}, { muted: [id] }, { questions: false }]) {
+    const { packets, sync } = rig(config)
+    sync([{ id, pending: q }], here)
+    if (!config.muted && config.questions !== false) sync([{ id }], here)
+    sync([{ id, pending: config.muted || config.questions === false ? q : null }], away)
+    assert.equal(packets.filter((x) => x.op === 'show').length, 0)
+  }
+  const { core, packets, sync } = rig()
+  sync([{ id, pending: q }], here)
+  const rows = [{ id, pending: approval }]
+  sync(rows, here)
+  sync(rows, away)
+  assert.equal(core.cards.get(id).key, approval.key)
+  sync(rows, here)
+  sync(rows, away)
+  assert.equal(core.cards.size, 0)
+  assert.equal(packets.filter((x) => x.op === 'show').length, 1)
+})
+test('consecutive questions and approvals in B are actionable while A is foreground', () => {
+  for (const focused of [true, false]) {
+    const { packets, sync, actions, click } = rig()
+    for (let i = 0; i < 12; i++) {
+      const pending = { ...(i % 2 ? approval : q), key: 'p' + i }
+      const rows = [{ id: 'B' }, { id, pending }]
+      for (let j = 0; j < 3; j++) sync(rows, { focused, active: 'B' })
+      const last = packets.filter((p) => p.op === 'show').at(-1)
+      if (i % 2) {
+        assert.match(last.xml, /允许一次/)
+        click(1)
+      } else assert.match(last.xml, /arguments="dismiss"/)
+    }
+    assert.equal(packets.filter((p) => p.op === 'show').length, 12)
+    assert.equal(actions.length, 6)
+    for (const [a] of actions) {
+      assert.equal(a.id, id)
+      assert.equal(a.action, 'allow')
+    }
+  }
+})
+test('review-only banners offer system close and open, never issue decisions', () => {
+  for (const lang of ['zh', 'en']) {
+    for (const config of [{ interactive: false }, { body: 'title' }, {}]) {
+      const { core, sync, packets, actions, click } = rig(config)
+      const pending = { ...approval, text: 'scope'.repeat(70) }
+      sync([{ id, pending }], { lang })
+      const xml = packets.find((p) => p.op === 'show').xml
+      assert.equal((xml.match(/<action /g) || []).length, 2)
+      assert.match(xml, /activationType="system" arguments="dismiss"/)
+      assert.ok(xml.includes(lang === 'en' ? 'Review in DSH' : '查看请求'))
+      assert.ok(xml.includes('arguments="' + core.cards.get(id).token + ':open"'))
+      assert.doesNotMatch(xml, /拒绝|允许|Reject|Allow|:[01]"/)
+      if (config.body === 'title') assert.doesNotMatch(xml, /scope/)
+      assert.equal(click('dismiss'), false)
+      assert.equal(click(1), false)
+      click('open')
+      assert.deepEqual(
+        actions.map(([a]) => a),
+        [{ id, action: 'open' }],
+      )
+    }
+  }
 })

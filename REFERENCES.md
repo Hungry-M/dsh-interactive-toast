@@ -16,7 +16,7 @@ DSH Interactive Toast 以独立仓库开发，按 DeepSeek Harness 的公开接�
 [OpenAI 桌面通知与活动视图](https://learn.chatgpt.com/docs/notifications?surface=app)介绍了每轮完成、等待权限、等待回答三类开关，以及 Windows 的 Ctrl+Alt+U。下列对照说明记录了本项目设计时参考的交互行为。
 
 - **事件和输入分开理解。** 一轮完成可以同时显示正文、支持点击返回和输入下一条消息。权限请求可用按钮决定。需要用户回答时，点提醒回到会话作答。按交互看，有阅读、按钮选择、文本输入与点按跳转，几种形式可以组合。
-- **普通完成通知使用末条助手消息。** 常规路径读取 `lastAgentMessage`，特定结果就绪、定时任务等路径可有专用文案或摘要，无正文时也有通用文案。横幅可见的字数受系统布局影响。DSH Interactive Toast 0.3.3 在本地清理常见 Markdown 后，默认把可用正文交给系统排版。传输过长时按转义后的 XML 大小缩减，预算设为 5000 字节。160 字仅用于可选的固定长度模式。
+- **普通完成通知使用末条助手消息。** 常规路径读取 `lastAgentMessage`，特定结果就绪、定时任务等路径可有专用文案或摘要，无正文时也有通用文案。横幅可见的字数受系统布局影响。DSH Interactive Toast 0.3.4 在本地清理常见 Markdown 后，默认把可用正文交给系统排版。传输过长时按转义后的 XML 大小缩减，预算设为 5000 字节。160 字仅用于可选的固定长度模式。
 - **应用内与系统表面。** 活动中心、托盘菜单和角标各有自己的显示位置。DSH 的标准授权请求只提供本次允许和拒绝两种答复。需要审阅计划或决定持久权限时，插件打开原会话。
 - **声音。** 本项目的两段内置提示音为 48 kHz、16 位、双声道 PCM WAV，由本项目的合成器生成。仓库不含 Codex 的音频、图标或程序文件。
 
@@ -34,7 +34,7 @@ DSH Interactive Toast 以独立仓库开发，按 DeepSeek Harness 的公开接�
 
 - [DSH 语言服务](https://github.com/deepseek-ai/deepseek-harness/blob/master/packages/client/locale/README.md)。通过 `ctx.locale` 注册翻译并订阅语言变更。
 
-- [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness)。针对 DSH 0.3.0-rc.3 核对了 `session/event`、`uiSession.sessionStatus`、`uiWorkspace.openSession`、`remote.session.prompt`、PendingApproval 和 PendingQuestion。客户端用 DSH 插槽挂载，宿主与客户端使用自带 RPC。
+- [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness)。针对 DSH 0.3.0-rc.3 和 rc.4 核对了 `session/event`、`uiSession.sessionStatus`、`uiWorkspace.openSession`、`remote.session.prompt`、PendingApproval 和 PendingQuestion。客户端用 DSH 插槽挂载，宿主与客户端使用自带 RPC。
 - [Windows 应用通知结构](https://learn.microsoft.com/en-us/windows/apps/develop/notifications/app-notifications/app-notifications-schema)、[进度条](https://learn.microsoft.com/en-us/uwp/schemas/tiles/toastschema/element-progress)、[激活回调](https://learn.microsoft.com/en-us/windows/win32/api/notificationactivationcallback/nf-notificationactivationcallback-inotificationactivationcallback-activate)、[快捷方式激活属性](https://learn.microsoft.com/en-us/windows/win32/properties/props-system-appusermodel-toastactivatorclsid)。
 - [WAVEFORMATEX](https://learn.microsoft.com/en-us/windows/win32/api/mmreg/ns-mmreg-waveformatex) 和 [SoundPlayer](https://learn.microsoft.com/en-us/dotnet/api/system.media.soundplayer)。
 - 仓库从空目录初始化，未复制四个项目的实现或素材。代码和合成音效采用 [MIT](LICENSE)。将来若引入第三方源码或资源，按对应文件的许可保留作者、版权、许可文本和来源提交。参考 [GitHub 的 fork 关系说明](https://docs.github.com/en/pull-requests/reference/forks) 与 [MIT 许可原文](https://opensource.org/license/mit)。

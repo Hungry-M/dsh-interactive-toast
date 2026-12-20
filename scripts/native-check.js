@@ -32,6 +32,9 @@ const samples = [
     'en',
   ),
   { ...completion('Done', 'completed', 'Sample', cfg, 'en'), countdown: 9 },
+  requestCard('缺少原因', { kind: 'approval', text: 'QA', direct: false }, cfg),
+  requestCard('Details', { kind: 'approval', text: 'scope'.repeat(60), direct: true }, cfg, 'en'),
+  requestCard('完整请求', { kind: 'approval', text: '测'.repeat(180), direct: true }, cfg),
 ]
 const packets = samples.map((s, i) => {
   const token = String(i).padStart(16, '0')
@@ -79,4 +82,13 @@ for (const i of [3, 4, 7, 8]) {
 assert.match(reports[9].xml, /Reply to DeepSeek/)
 assert.equal(reports[9].progress, '9 s')
 assert.match(reports[9].xml, /content="Reply"/)
+for (const i of [10, 11]) {
+  const xml = reports[i].xml
+  assert.equal((xml.match(/<action /g) || []).length, 2)
+  assert.match(xml, /arguments="dismiss"/)
+  assert.ok(xml.includes('arguments="' + packets[i].token + ':open"'))
+  assert.ok(xml.includes(i === 10 ? '查看请求' : 'Review in DSH'))
+  assert.doesNotMatch(xml, /拒绝|允许|Reject|Allow/)
+}
+assert.match(reports[12].xml, /允许一次/)
 console.log('Windows · notification settings, ' + reports.length + ' toast objects + PCM buffers OK')

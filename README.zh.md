@@ -1,10 +1,10 @@
 # DSH Interactive Toast
 
-[English](README.md) · 简体中文 · [下载 v0.3.3](https://github.com/Hungry-M/dsh-interactive-toast/releases/tag/v0.3.3)
+[English](README.md) · 简体中文 · [下载 v0.3.4](https://github.com/Hungry-M/dsh-interactive-toast/releases/tag/v0.3.4)
 
 **适用于 Windows 10 / 11 的非官方 DeepSeek Harness 通知插件。** 完成后可在横幅里回复，收到提问时点击正文回原会话作答。简短授权可在通知中处理。默认将最后一条助手回复交给 Windows 排版，无需额外模型调用。通知内容可能出现在锁屏上，详见[隐私说明](PRIVACY.md)。
 
-版本 **0.3.3 预览版**，面向 Windows x64 本地桌面和 DeepSeek Harness 0.3.0-rc.3。项目包含 DSH 的 Host 和 Client 两部分、Windows 原生辅助程序源码、两段原创音效与测试。设计参考和行为差异见 [REFERENCES.md](REFERENCES.md)。
+版本 **0.3.4 预览版**，面向 Windows x64 本地桌面和 DeepSeek Harness 0.3.0-rc.3 和 rc.4。项目包含 DSH 的 Host 和 Client 两部分、Windows 原生辅助程序源码、两段原创音效与测试。设计参考和行为差异见 [REFERENCES.md](REFERENCES.md)。
 
 设置、活动中心、托盘菜单和新通知跟随 [DSH 界面语言](https://github.com/deepseek-ai/deepseek-harness/blob/master/packages/client/locale/README.md)。DSH 优先使用手动选择的语言，未选择时按系统语言匹配。插件提供简体中文和英文，其他语言回退到英文。会话标题和消息保留原文。
 
@@ -12,7 +12,7 @@ Windows 通知的发送者显示为 **DeepSeek Harness**。通知注册引用本
 
 ## 安装和初次使用
 
-1. 从预发布页面下载 `dsh-interactive-toast-0.3.3.tgz` 和对应的 `.sha256` 文件。DSH 会记录本地路径，请把安装包放在固定位置。在侧栏打开 **插件 → 添加插件 → 安装第三方插件**，粘贴 `.tgz` 的本地绝对路径并安装。GitHub 自动附带的 Source code 压缩包用于查看源码。
+1. 从预发布页面下载 `dsh-interactive-toast-0.3.4.tgz` 和对应的 `.sha256` 文件。DSH 会记录本地路径，请把安装包放在固定位置。在侧栏打开 **插件 → 添加插件 → 安装第三方插件**，粘贴 `.tgz` 的本地绝对路径并安装。GitHub 自动附带的 Source code 压缩包用于查看源码。
 2. 确认插件已启用。若提示需要重启，完全退出 DSH 后重新打开。建议只启用一个通知插件，避免重复弹窗和角标互相覆盖。
 3. 进入 **设置 → 桌面通知**。状态显示“Windows 通知已就绪”后，点 **测试通知**。测试操作只触发样例，不向模型发消息。
 4. 想用声音分辨状态，打开 **声音 → 区分完成与等待操作**。分别选择两种提示音，点相邻的测试按钮试听。设置自动保存。
@@ -20,11 +20,11 @@ Windows 通知的发送者显示为 **DeepSeek Harness**。通知注册引用本
 已将 DSH 命令加入 PATH 时，也可以在下载目录使用 PowerShell。先将第一条命令显示的 SHA-256 与校验文件比对，一致后再执行安装命令。
 
 ```powershell
-Get-FileHash .\dsh-interactive-toast-0.3.3.tgz -Algorithm SHA256
-dsh plugin --profile desktop add .\dsh-interactive-toast-0.3.3.tgz --offline --ignore-scripts
+Get-FileHash .\dsh-interactive-toast-0.3.4.tgz -Algorithm SHA256
+dsh plugin --profile desktop add .\dsh-interactive-toast-0.3.4.tgz --offline --ignore-scripts
 ```
 
-**升级**。0.3.3 沿用 0.3.x 的 Windows 通知标识和配置。原直接回答或审批开关现在只控制审批。普通提问统一回到会话作答。如果升级后仍在运行旧版辅助程序，请保存工作并重启 DSH。若从 0.3.0 之前的版本升级，请先禁用并移除旧版，再安装新版，重新检查静音、声音、隐私和快捷键偏好。若要隐藏正文，建议在运行首个任务前选择 **桌面通知 → 系统横幅 → 通知正文 → 仅标题**。
+**升级**。0.3.4 沿用 0.3.x 的 Windows 通知标识和配置。原直接回答或审批开关现在只控制审批。普通提问统一回到会话作答。如果升级后仍在运行旧版辅助程序，请保存工作并重启 DSH。若从 0.3.0 之前的版本升级，请先禁用并移除旧版，再安装新版，重新检查静音、声音、隐私和快捷键偏好。若要隐藏正文，建议在运行首个任务前选择 **桌面通知 → 系统横幅 → 通知正文 → 仅标题**。
 
 首次运行在当前用户目录编译 x64 辅助程序，使用系统的 .NET Framework 4.8、Framework64 下的 C# 编译器和 Windows 元数据。建议使用 Windows 10 22H2 或 Windows 11。安装包提供源码，无安装脚本、第三方 npm 运行依赖或预编译 EXE。
 
@@ -33,9 +33,10 @@ dsh plugin --profile desktop add .\dsh-interactive-toast-0.3.3.tgz --offline --i
 | 场景 | 横幅内容与操作 |
 | --- | --- |
 | 一轮完成 | 会话标题和最后一条助手回复。在“回复 DeepSeek”框中输入文字后点“回复”，会向原会话提交新消息并开始下一轮。 |
-| 申请工具权限 | 简短的标准请求显示“允许一次”和“拒绝”。结构化权限问题按请求本身的允许、拒绝选项作答。 |
+| 可直接审批的请求 | 标准请求显示“拒绝”和“允许一次”。结构化授权按原请求映射“拒绝”和“允许”。完整提示含工具名，长度上限为 230 个字符。 |
+| 需查看详情的请求 | 点“查看请求”回原会话，点“关闭”只收起提醒。两种操作都保留待审批状态。适用于原因缺失、内容过长、选项带说明、涉及长期授权、仅标题模式或已关闭直接审批的情况。 |
 | 助手提问 | 标题使用会话名，正文为“你的助手想问你一个问题”。点正文回原会话作答。点“关闭”只收起通知，问题保留待答状态。 |
-| 计划审阅、可记住授权、长授权请求 | 点击正文进入原会话，查看完整内容并决定。 |
+| 计划审阅 | 点击正文进入原会话，查看完整内容并决定。 |
 | 失败、受阻、达到上限、停止 | 显示状态，点击回到会话。手动停止默认不提醒。 |
 
 通知中的文本框用于完成后的“回复”。即使最后一条消息以问号结尾，回复仍会开始下一轮。DSH 发出正式提问时，单选、多选、文字作答和多题都在原会话中处理。
@@ -44,7 +45,7 @@ dsh plugin --profile desktop add .\dsh-interactive-toast-0.3.3.tgz --offline --i
 
 ### 提醒范围与隐私
 
-- 默认只在 DSH 窗口位于后台时提醒完成。可改为“当前会话以外”“始终”或“从不”。授权与提问另有开关，正在查看该会话时免打扰。
+- 默认只在 DSH 窗口位于后台时提醒完成。可改为“当前会话以外”“始终”或“从不”。授权与提问另有开关。前台查看 A 时，其他会话 B 的请求照常提醒。正在查看 B 时收到的新请求先静默，离开 B 后若仍待处理且从未提醒过，则补发一次。已提醒的请求不会在切换时重复弹出。
 - 排除子代理和旁支会话。可按会话静音、设置最短完成耗时，或在连续目标运行中合并正常完成提醒。失败和手动停止沿用轮次提醒范围。
 - 新安装默认让 Windows 按宽度与行数排版。只有整个通知 XML 过大才按传输预算缩短正文，保留组合字符和完整的操作按钮。也可选择“限制预览字数”，上限可调至 40 到 360 个字符，初始值为 160。只取最后一条助手消息的公开文本，移除常见 Markdown 标记，不读思考块和工具返回值。没有正文时使用通用完成提示。
 - Windows 通知中心或锁屏可能显示正文。选择“仅标题”可隐藏消息正文、审批详情和权限按钮。提问始终使用通用提示。工作文件夹名与耗时仅在手动开启后显示。
@@ -77,7 +78,7 @@ dsh plugin --profile desktop add .\dsh-interactive-toast-0.3.3.tgz --offline --i
 - 从 DSH 插件页禁用或移除本插件。若异常关机后仍有注册项，先完全退出 DSH，再用 PowerShell 执行下面的命令。确认无需保留设置和自定义声音后可手动清理上述缓存目录。
 
 ```powershell
-& "$env:LOCALAPPDATA\DSH Interactive Toast\InteractiveToast-0.3.3.exe" --cleanup
+& "$env:LOCALAPPDATA\DSH Interactive Toast\InteractiveToast-0.3.4.exe" --cleanup
 ```
 
 ## 验证与开发
@@ -92,9 +93,9 @@ npm.cmd pack --ignore-scripts
 ```
 
 - Node 测试覆盖包名、Windows 标识、截取、授权时效、双语提问提醒、过期点击、回到会话、静音跨日、音量、倒计时、计数和模拟的 DSH 客户端。
-- Windows 离线检查创建 10 个 WinRT 通知对象，验证首次注册、系统禁用、进度绑定与 WAV 加载。检查不会注册应用、弹出横幅或播放声音。
+- Windows 离线检查创建 13 个 WinRT 通知对象，验证首次注册、系统禁用、进度绑定与 WAV 加载。检查不会注册应用、弹出横幅或播放声音。
 - 设置页使用 DSH 提供的原生控件。请在测试配置中检查设置保存、两种测试通知和快捷键的重新绑定。
-- 已在 Windows 10 22H2 和 DSH 0.3.0-rc.3 的独立测试会话中使用本地固定回答，检查完成通知、回复、提问提醒、允许一次、拒绝与会话回跳。检查从 Windows 通知历史获取动作参数，通过原生 COM 回调提交，再核对 DSH 的处理结果和进程音频电平。测试审批只记录选项。
+- 已在 Windows 10 22H2 和 DSH 0.3.0-rc.3、rc.4 的独立测试会话中使用本地固定回答，检查完成通知、回复、提问提醒、允许一次、拒绝与会话回跳。检查从 Windows 通知历史获取动作参数，通过原生 COM 回调提交，再核对 DSH 的处理结果和进程音频电平。测试审批只记录选项。
 - Windows 横幅的鼠标点按、Windows 11 和多个配置同时运行仍需单独验证。
 
 ## 许可与贡献

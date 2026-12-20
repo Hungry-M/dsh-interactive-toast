@@ -262,3 +262,34 @@ test('activity command uses the DSH registry and respects modal ownership', asyn
   ok.stop()
   assert.equal(ok.commands.size, 0)
 })
+
+test('approval scope, answerability and length limit are checked again at activation', async (t) => {
+  const yes = []
+  const request = (text, answerable = true) => ({
+    kind: 'approval',
+    toolName: 'QA',
+    reason: text,
+    answerable,
+    answer: (v) => yes.push(v),
+  })
+  const samples = [
+    request('x'.repeat(225)),
+    request('x'.repeat(226)),
+    request(' '),
+    request(undefined),
+    request('ok', false),
+  ]
+  const clients = samples.map((p) => client(p))
+  t.after(() => clients.forEach((c) => c.stop()))
+  await pause(150)
+  assert.deepEqual(
+    clients.map((c) => c.snapshot().rows[0].pending.direct),
+    [true, false, false, false, false],
+  )
+  await Promise.all(clients.map((c) => c.respond('allow')))
+  assert.deepEqual(yes, ['allowed-once'])
+  assert.deepEqual(
+    clients.slice(1).map((c) => c.actions),
+    [['abc'], ['abc'], ['abc'], ['abc']],
+  )
+})

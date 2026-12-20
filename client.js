@@ -19,6 +19,11 @@ window.__ModuleLoader__.load({
       'remote.session',
     ]
     const uid = () => crypto.randomUUID()
+    // The native renderer includes at most 230 characters of approval text.
+    // Never offer a decision when that summary would need shortening.
+    function fitsApproval(text) {
+      return text.trim().replace(/\s+/g, ' ').length <= 230
+    }
     function present(p, key, lang = 'zh') {
       const en = lang === 'en'
       const local = (value) =>
@@ -35,7 +40,8 @@ window.__ModuleLoader__.load({
           key,
           kind: 'approval',
           text,
-          direct: !!reason && text.length <= 120 && p.answerable === true,
+          direct:
+            typeof reason === 'string' && !!reason.trim() && fitsApproval(text) && p.answerable === true,
         }
       }
       if (p.review) return null
@@ -55,7 +61,7 @@ window.__ModuleLoader__.load({
       const labels = (q.options || []).map((o) => o.label)
       const direct =
         !q.multiSelect &&
-        description.length <= 120 &&
+        fitsApproval(description) &&
         typeof q.id === 'string' &&
         !!approve &&
         !!reject &&
@@ -215,8 +221,8 @@ window.__ModuleLoader__.load({
       ],
       questions: ['提问与计划审阅', 'Questions and plan reviews'],
       questionsNote: [
-        '点击通知回到会话作答或审阅。正在查看该会话时不提醒。',
-        'Open the chat to answer or review. No alert while viewing that chat.',
+        '正在查看该会话时不提醒。离开后，仍待答且尚未提醒的请求会提示一次。',
+        'No alert while viewing the chat. Get one reminder if you leave before answering.',
       ],
       banner: ['系统横幅', 'Windows banners'],
       naturalNote: ['按 Windows 横幅的可用宽度和行数显示', 'Let Windows fit the preview to the banner'],
@@ -231,8 +237,8 @@ window.__ModuleLoader__.load({
       replyNote: ['向原会话发送新消息，开始下一轮', 'Start a new turn in the original chat'],
       interactive: ['允许在通知中审批', 'Approve or reject from notifications'],
       interactiveNote: [
-        '可允许一次或拒绝。长期授权需回到会话确认。',
-        'Allow once or reject. Review lasting permissions in the chat.',
+        '可允许一次或拒绝。请求不完整、过长或涉及长期权限时，点“查看请求”回到会话。',
+        'Allow once or reject. Use Review in DSH for incomplete, lengthy or persistent requests.',
       ],
       seconds: ['自动清除（秒）', 'Clear after (seconds)'],
       clearNote: [
