@@ -46,7 +46,7 @@ namespace InteractiveToast {
         Emit(new {type="activate",args=args,draft=draft});
       });
     }
-    static void Post(Action fn) {
+    internal static void Post(Action fn) {
       try {
         if(ui!=null && ui.IsHandleCreated) ui.BeginInvoke((MethodInvoker)delegate {
           try {fn();} catch(Exception e) {Status("dit:winError · 0x"+e.HResult.ToString("X8"));}

@@ -22,6 +22,9 @@ namespace InteractiveToast {
     [DllImport("user32.dll",CharSet=CharSet.Unicode)] static extern IntPtr FindWindowEx(IntPtr parent,IntPtr prev,string cls,string name);
     [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr hwnd);
     [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr hwnd,out Bounds rect);
+    [DllImport("user32.dll")] static extern bool GetPhysicalCursorPos(out Point point);
+    [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
+    [DllImport("user32.dll")] static extern int GetSystemMetrics(int index);
     [DllImport("user32.dll")] static extern IntPtr GetWindow(IntPtr hwnd,int cmd);
     [DllImport("user32.dll")] static extern IntPtr GetAncestor(IntPtr hwnd,int flags);
     [DllImport("user32.dll")] static extern IntPtr WindowFromPoint(Point point);
@@ -45,23 +48,47 @@ namespace InteractiveToast {
     bool? reported;
     long firstAttempt, readySince, waitForFade;
     IntPtr paintedShell;
-    long heartbeat, retry, nextSearch, nextRefresh;
+    long heartbeat, retry, nextSearch, nextRefresh, fastUntil;
+    IntPtr foreground;
+    int generation;
+    bool parked, searching;
+    Hit covered;
+    Point? onBar;
     Rectangle position;
     sealed class Hit {
       public IntPtr shell;
-      public Rectangle area;
+      public Rectangle area,bar;
       public long at;
     }
-    volatile Hit hit;
-    volatile bool searching;
-    public BadgeLayer() {timer.Tick+=(s,e)=>Tick();}
-    void Tick() {
-      // Explorer can bring the taskbar above the disc between two layout
-      // checks. Only re-check Z order at frame cadence while a number is
-      // visible. Do not run UI Automation or repaint at that frequency.
-      if(painted!=0 && clock.ElapsedMilliseconds<nextRefresh &&
-         GetWindow(paintedShell,Previous)==Handle)return;
-      Refresh();
+    Hit hit;
+    public BadgeLayer() {timer.Tick+=(s,e)=>Refresh();}
+    // Keep only the last in-bar point. No hooks, key state or motion history.
+    internal static bool Motion(Rectangle bar,Point p,ref Point? previous) {
+      if(!bar.Contains(p)) {previous=null;return false;}
+      bool moved=previous!=p;
+      previous=p;
+      return moved;
+    }
+    internal static bool OnScreen(Rectangle bar,Rectangle display) {
+      return bar.Width>0 && bar.Height>0 && display.Contains(bar);
+    }
+    void Forget() {
+      generation++;
+      hit=covered=null;
+      onBar=null;
+      fastUntil=nextSearch=nextRefresh=readySince=0;
+    }
+    // An auto-hidden or covered taskbar has no visible button to decorate.
+    // Keep the renderer choice and revalidate the button before resuming.
+    void Park(long now,Hit blocked) {
+      if(!parked) {
+        Hide();
+        Forget();
+        parked=true;
+      }
+      covered=blocked;
+      firstAttempt=now;
+      if(!probeOnly)Report(true);
     }
     void Report(bool ready) {
       if(reported==ready)return;
@@ -71,13 +98,14 @@ namespace InteractiveToast {
     void Stop() {
       Hide();
       timer.Stop();
-      hit=null;
+      Forget();
+      parked=false;
     }
     void Unavailable() {
       bool wasVisible=painted!=0;
       Hide();
       readySince=0;
-      if(probeOnly || (!wasVisible && clock.ElapsedMilliseconds-firstAttempt<600))return;
+      if(probeOnly || (!wasVisible && clock.ElapsedMilliseconds-firstAttempt<(searching?1500:600)))return;
       // Latch the failure. A new probe ticket is required before recovery.
       timer.Stop();
       Report(false);
@@ -112,7 +140,7 @@ namespace InteractiveToast {
     void Hide() {
       if(Handle!=IntPtr.Zero) DestroyHandle();
       painted=0;
-      if(timer.Enabled && timer.Interval!=120)timer.Interval=120;
+      if(timer.Interval!=120)timer.Interval=120;
     }
     protected override void WndProc(ref Message m) {
       if(m.Msg==0x84) {m.Result=new IntPtr(-1);return;} // HTTRANSPARENT
@@ -180,52 +208,85 @@ namespace InteractiveToast {
 #endif
     // UI Automation runs on a worker. A slow or unavailable Explorer can
     // never block notification activation or leave a stale layer on screen.
-    void Find() {
+    void Find(IntPtr shell,Rectangle bar,long now) {
 #if TASKBAR_UIA
       if(searching)return;
+      int version=generation;
       searching=true;
+      nextSearch=now+(now<fastUntil?24:hit==null?950:680);
       ThreadPool.QueueUserWorkItem(delegate {
         IntPtr old=IntPtr.Zero;
+        Rectangle area=Rectangle.Empty;
         try {
           old=SetThreadDpiAwarenessContext(new IntPtr(-4));
-          var shell=FindWindow("Shell_TrayWnd",null);
-          Bounds b;
-          if(old==IntPtr.Zero || shell==IntPtr.Zero || !IsWindowVisible(shell) ||
-             !GetWindowRect(shell,out b)) {hit=null;return;}
-          if(BadgesDisabled()) {hit=null;return;}
-          var bar=Rectangle.FromLTRB(b.left,b.top,b.right,b.bottom);
-          var area=Layout(Locate(shell),bar,(int)GetDpiForWindow(shell));
-          hit=area.IsEmpty?null:new Hit{area=area,shell=shell,at=clock.ElapsedMilliseconds};
-        } catch {last=null;hit=null;}
+          if(old!=IntPtr.Zero && !BadgesDisabled())
+            area=Layout(Locate(shell),bar,(int)GetDpiForWindow(shell));
+        } catch {last=null;}
         finally {
           if(old!=IntPtr.Zero)SetThreadDpiAwarenessContext(old);
-          searching=false;
+          // Only the UI thread changes placement state. Ignore late results
+          // from before a stop, a taskbar move, or an occlusion.
+          Bridge.Post(delegate {
+            searching=false;
+            if(!timer.Enabled || generation!=version)return;
+            hit=area.IsEmpty?null:new Hit{area=area,bar=bar,shell=shell,at=clock.ElapsedMilliseconds};
+            if(hit!=null && nextSearch>now+680)nextSearch=now+680;
+            nextRefresh=0;
+            Refresh();
+          });
         }
       });
 #endif
     }
-
+    static bool Exposed(IntPtr shell,Rectangle a) {
+      return GetAncestor(WindowFromPoint(new Point(a.Left+a.Width/2,a.Top+a.Height/2)),Root)==shell &&
+        GetAncestor(WindowFromPoint(a.Location),Root)==shell &&
+        GetAncestor(WindowFromPoint(new Point(a.Right-1,a.Bottom-1)),Root)==shell;
+    }
     void Refresh() {
       long now=clock.ElapsedMilliseconds;
-      nextRefresh=now+120;
       if(now-heartbeat>35000){Stop();return;}
       if(now<retry || (!probeOnly && now<waitForFade))return;
       IntPtr old=IntPtr.Zero;
       try {
-        if(now>=nextSearch) {
-          Find();
-          nextSearch=now+(hit==null && nextSearch!=0?950:320);
-        }
-        var t=hit;
-        if(t==null || now-t.at>750){Unavailable();return;}
         old=SetThreadDpiAwarenessContext(new IntPtr(-4));
-        Rectangle a=t.area;
-        var task=WindowFromPoint(new Point(a.Left+a.Width/2,a.Top+a.Height/2));
-        if(old==IntPtr.Zero || task==IntPtr.Zero || GetAncestor(task,Root)!=t.shell ||
-           GetAncestor(WindowFromPoint(a.Location),Root)!=t.shell ||
-           GetAncestor(WindowFromPoint(new Point(a.Right-1,a.Bottom-1)),Root)!=t.shell) {
-          Unavailable();return;
+        var shell=hit==null?FindWindow("Shell_TrayWnd",null):hit.shell;
+        Bounds b;
+        if(old==IntPtr.Zero || shell==IntPtr.Zero || !IsWindowVisible(shell) ||
+           !GetWindowRect(shell,out b)) {Forget();Unavailable();return;}
+        var bar=Rectangle.FromLTRB(b.left,b.top,b.right,b.bottom);
+        if(!OnScreen(bar,new Rectangle(0,0,GetSystemMetrics(0),GetSystemMetrics(1)))) {
+          Park(now,null);return;
         }
+        if(covered!=null && covered.shell==shell && covered.bar==bar &&
+           !Exposed(shell,covered.area)) {
+          // A menu may stay over the old slot while the button moves.
+          // A fully covered bar needs no UIA scans.
+          if(now-covered.at<1000 ||
+             (GetAncestor(WindowFromPoint(new Point(bar.Left+1,bar.Top+bar.Height/2)),Root)!=shell &&
+              GetAncestor(WindowFromPoint(new Point(bar.Right-2,bar.Top+bar.Height/2)),Root)!=shell))return;
+        }
+        if(parked || (hit!=null && hit.bar!=bar)) {
+          Hide();
+          Forget();
+          parked=false;
+          firstAttempt=now;
+        }
+        Point p;
+        if(painted!=0 && GetPhysicalCursorPos(out p) && Motion(bar,p,ref onBar)) {
+          if(now>=fastUntil)nextSearch=0;
+          fastUntil=now+200;
+        }
+        if(now>=nextSearch)Find(shell,bar,now);
+        var t=hit;
+        if(t==null || now-t.at>1050){Unavailable();return;}
+        var front=GetForegroundWindow();
+        if(painted==count && now<nextRefresh && foreground==front &&
+           GetWindow(shell,Previous)==Handle)return;
+        foreground=front;
+        nextRefresh=now+120;
+        Rectangle a=t.area;
+        if(!Exposed(shell,a)){t.at=now;Park(now,t);return;}
         if(probeOnly) {
           // Only request a switch back after Explorer has settled. Continue
           // to hold off painting until the client confirms native clear.
@@ -234,13 +295,13 @@ namespace InteractiveToast {
           if(now-readySince>=650)Report(true);
           return;
         }
-        if(position!=a || paintedShell!=t.shell || Handle==IntPtr.Zero) {
+        if(paintedShell!=t.shell || Handle==IntPtr.Zero) {
           Hide();
           CreateHandle(new CreateParams{Style=unchecked((int)0x80000000),
             ExStyle=Layered|Transparent|ToolWindow|NoActivate,X=a.X,Y=a.Y,Width=a.Width,Height=a.Height});
         }
-        // Replace the bitmap in place when only the number changes.
-        if(painted!=count) {
+        // UpdateLayeredWindow moves the existing disc without creating a new HWND.
+        if(painted!=count || position!=a) {
           Paint(a,count);
           position=a;
           paintedShell=t.shell;
@@ -286,7 +347,14 @@ namespace InteractiveToast {
     internal static void Probe() {
       var bar=new Rectangle(0,900,1800,80);
       var button=new Rectangle(300,900,98,80);
-      if(Layout(button,bar,192)!=new Rectangle(345,936,32,32) ||
+      Point? previous=null;
+      if(!OnScreen(bar,new Rectangle(0,0,1800,980)) ||
+         OnScreen(new Rectangle(0,978,1800,80),new Rectangle(0,0,1800,980)) ||
+         !Motion(bar,new Point(50,910),ref previous) ||
+         Motion(bar,new Point(50,910),ref previous) ||
+         !Motion(bar,new Point(150,910),ref previous) ||
+         Motion(bar,new Point(200,400),ref previous) || previous.HasValue ||
+         Layout(button,bar,192)!=new Rectangle(345,936,32,32) ||
          !Layout(button,bar,96).IsEmpty ||
          !Layout(new Rectangle(0,900,240,80),bar,192).IsEmpty ||
          !Layout(new Rectangle(-30,900,98,80),bar,192).IsEmpty ||
