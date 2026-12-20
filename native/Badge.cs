@@ -7,6 +7,7 @@ using System.Runtime.InteropServices;
 using System.Threading;
 using System.Windows.Forms;
 #if TASKBAR_UIA
+using Accessibility;
 using System.Windows.Automation;
 #endif
 
@@ -49,6 +50,7 @@ namespace InteractiveToast {
     long firstAttempt, readySince, waitForFade;
     IntPtr paintedShell;
     long heartbeat, retry, nextSearch, nextRefresh, fastUntil;
+    long missingSince=-1;
     IntPtr foreground;
     int generation;
     bool parked, searching;
@@ -74,6 +76,7 @@ namespace InteractiveToast {
     }
     void Forget() {
       generation++;
+      missingSince=-1;
       hit=covered=null;
       onBar=null;
       fastUntil=nextSearch=nextRefresh=readySince=0;
@@ -164,7 +167,52 @@ namespace InteractiveToast {
       if(!String.IsNullOrEmpty(id))return false;
       return name=="DeepSeek Harness - 1 个运行窗口" || name=="DeepSeek Harness - 1 running window";
     }
+    internal static bool VisibleButton(Rectangle b,int role,int state) {
+      // ROLE_SYSTEM_PUSHBUTTON, STATE_SYSTEM_INVISIBLE and STATE_SYSTEM_OFFSCREEN.
+      return role==43 && (state&0x18000)==0 && b.Width>0 && b.Height>0;
+    }
+    internal static bool Retrying(long now,long since) {
+      return since>=0 && now-since<360;
+    }
 #if TASKBAR_UIA
+    [DllImport("oleacc.dll")]
+    static extern int AccessibleObjectFromWindow(IntPtr h,uint objectId,ref Guid iid,
+      [MarshalAs(UnmanagedType.Interface)]out IAccessible result);
+    // The classic Explorer task list uses indexed MSAA children. Reorders
+    // reuse an index, so validate the current name on both sides of the read.
+    IAccessible classic;
+    IntPtr classicList;
+    int index;
+    long lastClassic=-1000;
+    static Rectangle ReadClassic(IAccessible list,int i) {
+      if(!Match("",list.get_accName(i)))return Rectangle.Empty;
+      int x,y,w,h;
+      list.accLocation(out x,out y,out w,out h,i);
+      var b=new Rectangle(x,y,w,h);
+      if(!VisibleButton(b,Convert.ToInt32(list.get_accRole(i)),Convert.ToInt32(list.get_accState(i))))
+        return Rectangle.Empty;
+      return Match("",list.get_accName(i))?b:Rectangle.Empty;
+    }
+    Rectangle ClassicButton(IntPtr list) {
+      if(classic==null || classicList!=list) {
+        Guid iid=typeof(IAccessible).GUID;
+        if(AccessibleObjectFromWindow(list,0xfffffffc,ref iid,out classic)!=0 || classic==null)
+          return Rectangle.Empty;
+        classicList=list;
+        index=0;
+      }
+      int n=classic.accChildCount;
+      if(n<=0 || n>512)return Rectangle.Empty;
+      if(index>0 && index<=n) {
+        var cached=ReadClassic(classic,index);
+        if(!cached.IsEmpty)return cached;
+      }
+      for(int i=1;i<=n;i++) {
+        var found=ReadClassic(classic,i);
+        if(!found.IsEmpty){index=i;return found;}
+      }
+      return Rectangle.Empty;
+    }
     long checkSettings;
     bool disabled;
     bool BadgesDisabled() {
@@ -179,13 +227,26 @@ namespace InteractiveToast {
     AutomationElement last;
     IntPtr lastShell;
     Rectangle Locate(IntPtr shell) {
+      var rebar=FindWindowEx(shell,IntPtr.Zero,"ReBarWindow32",null);
+      var list=rebar==IntPtr.Zero?IntPtr.Zero:FindWindowEx(rebar,IntPtr.Zero,"MSTaskListWClass",null);
+      if(list==IntPtr.Zero && rebar!=IntPtr.Zero) {
+        var host=FindWindowEx(rebar,IntPtr.Zero,"MSTaskSwWClass",null);
+        if(host!=IntPtr.Zero)list=FindWindowEx(host,IntPtr.Zero,"MSTaskListWClass",null);
+      }
+      if(list!=IntPtr.Zero) {
+        try {
+          var rect=ClassicButton(list);
+          if(!rect.IsEmpty){lastClassic=clock.ElapsedMilliseconds;return rect;}
+        } catch {classic=null;index=0;}
+        // During a reorder the old slot may disappear a frame before the
+        // replacement is published. Retry the list before walking UIA.
+        if(clock.ElapsedMilliseconds-lastClassic<320)return Rectangle.Empty;
+      }
       if(last!=null && shell==lastShell) {
         var cached=Read(last);
         if(!cached.IsEmpty)return cached;
       }
       last=null;
-      var rebar=FindWindowEx(shell,IntPtr.Zero,"ReBarWindow32",null);
-      var list=rebar==IntPtr.Zero?IntPtr.Zero:FindWindowEx(rebar,IntPtr.Zero,"MSTaskListWClass",null);
       var root=AutomationElement.FromHandle(list==IntPtr.Zero?shell:list);
       var buttons=root.FindAll(list==IntPtr.Zero?TreeScope.Descendants:TreeScope.Children,
           new PropertyCondition(AutomationElement.ControlTypeProperty,ControlType.Button));
@@ -213,7 +274,7 @@ namespace InteractiveToast {
       if(searching)return;
       int version=generation;
       searching=true;
-      nextSearch=now+(now<fastUntil?24:hit==null?950:680);
+      nextSearch=now+(now<fastUntil?16:hit==null?950:680);
       ThreadPool.QueueUserWorkItem(delegate {
         IntPtr old=IntPtr.Zero;
         Rectangle area=Rectangle.Empty;
@@ -224,13 +285,29 @@ namespace InteractiveToast {
         } catch {last=null;}
         finally {
           if(old!=IntPtr.Zero)SetThreadDpiAwarenessContext(old);
+          bool direct=lastClassic>=now;
           // Only the UI thread changes placement state. Ignore late results
           // from before a stop, a taskbar move, or an occlusion.
           Bridge.Post(delegate {
             searching=false;
             if(!timer.Enabled || generation!=version)return;
-            hit=area.IsEmpty?null:new Hit{area=area,bar=bar,shell=shell,at=clock.ElapsedMilliseconds};
-            if(hit!=null && nextSearch>now+680)nextSearch=now+680;
+            long done=clock.ElapsedMilliseconds;
+            if(area.IsEmpty && (painted!=0 || missingSince>=0)) {
+              if(missingSince<0)missingSince=done;
+              if(Retrying(done,missingSince)) {
+                nextSearch=done+12;
+                if(done-missingSince>=48) {
+                  Hide();
+                  hit=null;
+                  timer.Interval=16;
+                }
+                return;
+              }
+            }
+            missingSince=-1;
+            if(!area.IsEmpty && hit!=null && hit.area!=area)fastUntil=done+520;
+            hit=area.IsEmpty?null:new Hit{area=area,bar=bar,shell=shell,at=done};
+            if(hit!=null)nextSearch=Math.Min(nextSearch,now+(done<fastUntil?16:direct?180:680));
             nextRefresh=0;
             Refresh();
           });
@@ -274,11 +351,12 @@ namespace InteractiveToast {
         }
         Point p;
         if(painted!=0 && GetPhysicalCursorPos(out p) && Motion(bar,p,ref onBar)) {
-          if(now>=fastUntil)nextSearch=0;
-          fastUntil=now+200;
+          nextSearch=Math.Min(nextSearch,now+16);
+          fastUntil=now+520;
         }
         if(now>=nextSearch)Find(shell,bar,now);
         var t=hit;
+        if(t==null && Retrying(now,missingSince))return;
         if(t==null || now-t.at>1050){Unavailable();return;}
         var front=GetForegroundWindow();
         if(painted==count && now<nextRefresh && foreground==front &&
@@ -348,7 +426,10 @@ namespace InteractiveToast {
       var bar=new Rectangle(0,900,1800,80);
       var button=new Rectangle(300,900,98,80);
       Point? previous=null;
-      if(!OnScreen(bar,new Rectangle(0,0,1800,980)) ||
+      if(!VisibleButton(button,43,0x100000) || VisibleButton(Rectangle.Empty,43,0) ||
+         VisibleButton(button,43,0x8000) || VisibleButton(button,43,0x10000) ||
+         VisibleButton(button,9,0) || Retrying(5,-1) || !Retrying(359,0) || Retrying(360,0) ||
+         !OnScreen(bar,new Rectangle(0,0,1800,980)) ||
          OnScreen(new Rectangle(0,978,1800,80),new Rectangle(0,0,1800,980)) ||
          !Motion(bar,new Point(50,910),ref previous) ||
          Motion(bar,new Point(50,910),ref previous) ||
