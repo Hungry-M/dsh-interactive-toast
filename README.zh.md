@@ -1,10 +1,10 @@
 # DSH Interactive Toast
 
-[English](README.md) · 简体中文 · [下载 v0.3.4](https://github.com/Hungry-M/dsh-interactive-toast/releases/tag/v0.3.4)
+[English](README.md) · 简体中文 · [下载 v0.3.5](https://github.com/Hungry-M/dsh-interactive-toast/releases/tag/v0.3.5)
 
 **适用于 Windows 10 / 11 的非官方 DeepSeek Harness 通知插件。** 完成后可在横幅里回复，收到提问时点击正文回原会话作答。简短授权可在通知中处理。默认将最后一条助手回复交给 Windows 排版，无需额外模型调用。通知内容可能出现在锁屏上，详见[隐私说明](PRIVACY.md)。
 
-版本 **0.3.4 预览版**，面向 Windows x64 本地桌面和 DeepSeek Harness 0.3.0-rc.3 和 rc.4。项目包含 DSH 的 Host 和 Client 两部分、Windows 原生辅助程序源码、两段原创音效与测试。设计参考和行为差异见 [REFERENCES.md](REFERENCES.md)。
+版本 **0.3.5 预览版**，面向 Windows x64 本地桌面和 DeepSeek Harness 0.3.0-rc.3 和 rc.4。项目包含 DSH 的 Host 和 Client 两部分、Windows 原生辅助程序源码、两段原创音效与测试。设计参考和行为差异见 [REFERENCES.md](REFERENCES.md)。
 
 设置、活动中心、托盘菜单和新通知跟随 [DSH 界面语言](https://github.com/deepseek-ai/deepseek-harness/blob/master/packages/client/locale/README.md)。DSH 优先使用手动选择的语言，未选择时按系统语言匹配。插件提供简体中文和英文，其他语言回退到英文。会话标题和消息保留原文。
 
@@ -12,7 +12,7 @@ Windows 通知的发送者显示为 **DeepSeek Harness**。通知注册引用本
 
 ## 安装和初次使用
 
-1. 从预发布页面下载 `dsh-interactive-toast-0.3.4.tgz` 和对应的 `.sha256` 文件。DSH 会记录本地路径，请把安装包放在固定位置。在侧栏打开 **插件 → 添加插件 → 安装第三方插件**，粘贴 `.tgz` 的本地绝对路径并安装。GitHub 自动附带的 Source code 压缩包用于查看源码。
+1. 从预发布页面下载 `dsh-interactive-toast-0.3.5.tgz` 和对应的 `.sha256` 文件。DSH 会记录本地路径，请把安装包放在固定位置。在侧栏打开 **插件 → 添加插件 → 安装第三方插件**，粘贴 `.tgz` 的本地绝对路径并安装。GitHub 自动附带的 Source code 压缩包用于查看源码。
 2. 确认插件已启用。若提示需要重启，完全退出 DSH 后重新打开。建议只启用一个通知插件，避免重复弹窗和角标互相覆盖。
 3. 进入 **设置 → 桌面通知**。状态显示“Windows 通知已就绪”后，点 **测试通知**。测试操作只触发样例，不向模型发消息。
 4. 想用声音分辨状态，打开 **声音 → 区分完成与等待操作**。分别选择两种提示音，点相邻的测试按钮试听。设置自动保存。
@@ -20,11 +20,11 @@ Windows 通知的发送者显示为 **DeepSeek Harness**。通知注册引用本
 已将 DSH 命令加入 PATH 时，也可以在下载目录使用 PowerShell。先将第一条命令显示的 SHA-256 与校验文件比对，一致后再执行安装命令。
 
 ```powershell
-Get-FileHash .\dsh-interactive-toast-0.3.4.tgz -Algorithm SHA256
-dsh plugin --profile desktop add .\dsh-interactive-toast-0.3.4.tgz --offline --ignore-scripts
+Get-FileHash .\dsh-interactive-toast-0.3.5.tgz -Algorithm SHA256
+dsh plugin --profile desktop add .\dsh-interactive-toast-0.3.5.tgz --offline --ignore-scripts
 ```
 
-**升级**。0.3.4 沿用 0.3.x 的 Windows 通知标识和配置。原直接回答或审批开关现在只控制审批。普通提问统一回到会话作答。如果升级后仍在运行旧版辅助程序，请保存工作并重启 DSH。若从 0.3.0 之前的版本升级，请先禁用并移除旧版，再安装新版，重新检查静音、声音、隐私和快捷键偏好。若要隐藏正文，建议在运行首个任务前选择 **桌面通知 → 系统横幅 → 通知正文 → 仅标题**。
+**升级**。0.3.5 沿用 0.3.x 的 Windows 通知标识和配置。原直接回答或审批开关现在只控制审批。普通提问统一回到会话作答。如果升级后仍在运行旧版辅助程序，请保存工作并重启 DSH。若从 0.3.0 之前的版本升级，请先禁用并移除旧版，再安装新版，重新检查静音、声音、隐私和快捷键偏好。若要隐藏正文，建议在运行首个任务前选择 **桌面通知 → 系统横幅 → 通知正文 → 仅标题**。
 
 首次运行在当前用户目录编译 x64 辅助程序，使用系统的 .NET Framework 4.8、Framework64 下的 C# 编译器和 Windows 元数据。建议使用 Windows 10 22H2 或 Windows 11。安装包提供源码，无安装脚本、第三方 npm 运行依赖或预编译 EXE。
 
@@ -49,7 +49,7 @@ dsh plugin --profile desktop add .\dsh-interactive-toast-0.3.4.tgz --offline --i
 - 排除子代理和旁支会话。可按会话静音、设置最短完成耗时，或在连续目标运行中合并正常完成提醒。失败和手动停止沿用轮次提醒范围。
 - 新安装默认让 Windows 按宽度与行数排版。只有整个通知 XML 过大才按传输预算缩短正文，保留组合字符和完整的操作按钮。也可选择“限制预览字数”，上限可调至 40 到 360 个字符，初始值为 160。只取最后一条助手消息的公开文本，移除常见 Markdown 标记，不读思考块和工具返回值。没有正文时使用通用完成提示。
 - Windows 通知中心或锁屏可能显示正文。选择“仅标题”可隐藏消息正文、审批详情和权限按钮。提问始终使用通用提示。工作文件夹名与耗时仅在手动开启后显示。
-- 完成通知可设置 1 至 120 秒自动清除。原生进度条表示距清除的剩余时间，横幅在屏幕上停留多久由 Windows 决定。默认 0，保留到已读、被取代、插件退出或最长一天。等待操作不使用清除倒计时。
+- 完成通知可设置 1 至 120 秒自动清除。原生进度条表示距清除的剩余时间，横幅在屏幕上停留多久由 Windows 决定。默认 0，保留到已读、被取代、插件退出或最长一天。提问和审批使用 Windows 默认横幅时长。其他通知占用横幅时，后续请求会排队。请求若先结束，插件会撤回失效通知。横幅消失后，仍在等待的请求可从通知中心或插件活动中心打开。
 
 ### 活动中心、托盘与任务栏
 
@@ -57,7 +57,7 @@ dsh plugin --profile desktop add .\dsh-interactive-toast-0.3.4.tgz --offline --i
 
 按待操作、运行中、未读、置顶和最近筛选，点会话可跳转。全部标为已读会更新 DSH 的阅读状态，待处理请求仍保留。最近列表默认取前 25 条，附加置顶、运行、待处理、未读和当前会话。
 
-独立托盘图标可关闭。悬停可看数量和至多两个标题，左键打开活动中心，右键按组选择会话。任务栏数字按未读或待操作主会话去重。已静音会话仍可在活动中心找到。任务栏默认只为等待操作闪烁，托盘闪烁另行开启。
+任务栏数字角标通过 DSH 窗口的应用角标接口显示在主图标右下角。每个未读或待操作的主会话只计一次，静音会话不计入。独立托盘图标只提供额外的计数和菜单，可单独关闭。悬停可看数量和至多两个标题，左键打开活动中心，右键按组选择会话。已静音会话仍可在活动中心找到。任务栏默认只为等待操作闪烁，托盘闪烁另行开启。
 
 ### 声音
 
@@ -78,7 +78,7 @@ dsh plugin --profile desktop add .\dsh-interactive-toast-0.3.4.tgz --offline --i
 - 从 DSH 插件页禁用或移除本插件。若异常关机后仍有注册项，先完全退出 DSH，再用 PowerShell 执行下面的命令。确认无需保留设置和自定义声音后可手动清理上述缓存目录。
 
 ```powershell
-& "$env:LOCALAPPDATA\DSH Interactive Toast\InteractiveToast-0.3.4.exe" --cleanup
+& "$env:LOCALAPPDATA\DSH Interactive Toast\InteractiveToast-0.3.5.exe" --cleanup
 ```
 
 ## 验证与开发

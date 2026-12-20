@@ -260,11 +260,17 @@ window.__ModuleLoader__.load({
       taskbar: ['任务栏与活动中心', 'Taskbar and activity center'],
       unbound: ['暂无快捷键', 'No shortcut'],
       badge: ['任务栏数字角标', 'Taskbar badge'],
-      badgeNote: ['每个未读或待处理会话计一次', 'Count each unread or pending chat once'],
+      badgeNote: [
+        '在 DSH 主图标右下角显示未读和待处理会话总数，无需开启托盘',
+        'Show the number of unread or pending chats on the DSH icon, even when the tray is off',
+      ],
       waiting: ['只在待操作时', 'Needs input'],
       all: ['所有横幅', 'All banners'],
       tray: ['显示独立托盘图标', 'Show a tray icon'],
-      trayNote: ['左键打开活动中心，右键切换会话', 'Click for activity. Right-click to switch chats.'],
+      trayNote: [
+        '时钟旁的附加菜单。左键打开活动中心，右键切换会话',
+        'Add a menu by the clock. Click to open activity or right-click to switch chats.',
+      ],
       blink: ['有未读或待操作时闪动托盘图标', 'Blink for unread or pending chats'],
       more: ['其他提醒偏好', 'More preferences'],
       failures: ['失败、受阻或达到输出上限', 'Errors, blocked turns or output limits'],
@@ -328,7 +334,10 @@ window.__ModuleLoader__.load({
       ready: ['Windows 通知已就绪', 'Windows notifications are ready'],
       disabled: ['Windows 通知已关闭', 'Windows notifications are off'],
       winException: ['Windows 通知异常', 'Windows notification error'],
-      overlayError: ['任务栏角标不可用', 'Taskbar badge unavailable'],
+      overlayError: [
+        '当前窗口无法显示任务栏角标。仍可在铃铛上查看数量。',
+        'Taskbar badges are unavailable in this window. The bell still shows the count.',
+      ],
       unregisterError: ['通知身份清理失败', 'Could not remove the notification registration'],
     }
     const dictionary = (i) =>
@@ -380,6 +389,41 @@ window.__ModuleLoader__.load({
         )
         if (!res.ok) throw Error(res.error?.message || 'dit:disconnected')
         return res.value
+      }
+      // The DSH window owns this badge. A separate Win32 helper cannot reliably
+      // set an overlay on another process's taskbar button.
+      function countChats(rows, config) {
+        return rows.filter((r) => (r.pending || r.unread) && !config?.muted.includes(r.id)).length
+      }
+      let applied = 0,
+        wanted = 0,
+        writing = false
+      async function badge(value) {
+        wanted = abort.signal.aborted ? 0 : value
+        if (writing || wanted === applied) return
+        writing = true
+        try {
+          while (wanted !== applied) {
+            const next = wanted
+            if (
+              typeof navigator === 'undefined' ||
+              typeof navigator.setAppBadge !== 'function' ||
+              typeof navigator.clearAppBadge !== 'function'
+            )
+              throw Error('dit:overlayError')
+            if (next) await navigator.setAppBadge(next)
+            else await navigator.clearAppBadge()
+            applied = next
+          }
+          if (!abort.signal.aborted && state.badgeError) update({ badgeError: false })
+        } catch {
+          if (!abort.signal.aborted && !state.badgeError) update({ badgeError: true })
+        } finally {
+          writing = false
+        }
+      }
+      function syncBadge(config) {
+        void badge(config?.badge ? countChats(state.rows, config) : 0)
       }
       let syncing = false,
         queued = false,
@@ -435,7 +479,10 @@ window.__ModuleLoader__.load({
           update({ rows: report, active })
           const rev = changes
           const prefs = await rpc('sync', { active, focused, rows: report, lang: currentLanguage(ctx) })
-          if (rev === changes) update(prefs)
+          if (rev === changes && !abort.signal.aborted) {
+            update(prefs)
+            syncBadge(prefs.config)
+          }
           bindShortcut(prefs.config?.shortcut !== false)
         } catch (e) {
           if (!abort.signal.aborted) warn(e)
@@ -452,6 +499,7 @@ window.__ModuleLoader__.load({
         const config = { ...state.config, ...patch },
           rev = ++changes
         update({ config, error: '' })
+        syncBadge(config)
         writes = writes
           .then(() => rpc('save', { config }))
           .then((prefs) => {
@@ -560,6 +608,7 @@ window.__ModuleLoader__.load({
         void listen()
         return () => {
           abort.abort()
+          void badge(0)
           remove.forEach((fn) => fn())
           clearInterval(heartbeat)
           clearTimeout(timer)
@@ -589,9 +638,7 @@ window.__ModuleLoader__.load({
       }
       function Bell() {
         const data = useData()
-        const count = data.rows.filter(
-          (r) => (r.pending || r.unread) && !data.config?.muted.includes(r.id),
-        ).length
+        const count = countChats(data.rows, data.config)
         const binding = data.binding
         return h(
           UI.Button,
@@ -832,7 +879,7 @@ window.__ModuleLoader__.load({
         )
       }
       function Preferences() {
-        const { config: c, status, error, active, binding, shortcutHelp } = useData()
+        const { config: c, status, error, active, binding, shortcutHelp, badgeError } = useData()
         if (!c) return h('p', null, describe(error || status))
         const labels = {
           mode: t('turn'),
@@ -987,7 +1034,7 @@ window.__ModuleLoader__.load({
                 ? h(UI.ShortcutKeys, { keys: binding.keys })
                 : h('small', null, t('unbound')),
             ),
-            check('badge', t('badge'), t('badgeNote')),
+            check('badge', t('badge'), t(c.badge && badgeError ? 'overlayError' : 'badgeNote')),
             line(
               t('flash'),
               null,

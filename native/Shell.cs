@@ -7,15 +7,6 @@ using System.Diagnostics;
 using System.Windows.Forms;
 
 namespace InteractiveToast {
-  [ComImport,Guid("EA1AFB91-9E28-4B86-90E9-9E9F8A5EEFAF"),InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
-  interface ITaskbarList3 {
-    void HrInit();void AddTab();void DeleteTab();void ActivateTab();void SetActiveAlt();
-    void MarkFullscreenWindow();void SetProgressValue();void SetProgressState();void RegisterTab();
-    void UnregisterTab();void SetTabOrder();void SetTabActive();void ThumbBarAddButtons();
-    void ThumbBarUpdateButtons();void ThumbBarSetImageList();
-    void SetOverlayIcon(IntPtr hwnd,IntPtr icon,[MarshalAs(UnmanagedType.LPWStr)]string description);
-  }
-
   sealed class Shell : IDisposable {
     [StructLayout(LayoutKind.Sequential)]
     struct FlashInfo { public uint size;public IntPtr hwnd;public uint flags,count,timeout; }
@@ -32,7 +23,6 @@ namespace InteractiveToast {
     readonly NotifyIcon tray=new NotifyIcon();
     readonly Timer blink=new Timer { Interval=650 };
     Icon icon, latest;
-    IntPtr lastWindow;
     int lastCount=-1;
     bool lastWait, bright=true, flashing;
     Packet current;
@@ -101,17 +91,6 @@ namespace InteractiveToast {
         finally {DestroyIcon(handle);}
       }
     }
-    void Overlay(IntPtr hwnd, int count, bool waiting) {
-      if(hwnd==IntPtr.Zero)return;
-      object com=null;
-      try {
-        com=Activator.CreateInstance(Type.GetTypeFromCLSID(new Guid("56FDF344-FD6D-11D0-958A-006097C9A090")));
-        var bar=(ITaskbarList3)com;
-        bar.HrInit();
-        bar.SetOverlayIcon(hwnd,count>0?icon.Handle:IntPtr.Zero,count+(current.lang=="en"?" chats need attention":" 个会话需要查看"));
-      } catch(COMException) {Bridge.Status("dit:overlayError");}
-      finally { if(com!=null) Marshal.ReleaseComObject(com); }
-    }
     void AddGroup(ContextMenuStrip menu,string label,Func<Row,bool> predicate) {
       var group=current.items.Where(predicate).Take(10).ToArray();
       if(group.Length==0)return;
@@ -148,16 +127,14 @@ namespace InteractiveToast {
     public void State(Packet packet) {
       bool languageChanged=current==null || current.lang!=packet.lang;
       current=packet;
-      var hwnd=Window();
       if(packet.stopFlash) Flash(false);
       var waiting=packet.waiting>0;
-      if(hwnd!=lastWindow || packet.count!=lastCount || waiting!=lastWait || languageChanged) {
+      if(packet.count!=lastCount || waiting!=lastWait || languageChanged) {
         Icon old=icon;
         icon=Draw(packet.count,waiting);
         tray.Icon=icon;
-        if(packet.count>0 || lastCount>0) Overlay(hwnd,packet.count,waiting);
         if(old!=null)old.Dispose();
-        lastWindow=hwnd;lastCount=packet.count;lastWait=waiting;
+        lastCount=packet.count;lastWait=waiting;
       }
       var tip=Identity.DisplayName+(packet.lang=="en"
         ?" · "+packet.waiting+" waiting · "+packet.total+" to review"
@@ -173,7 +150,6 @@ namespace InteractiveToast {
     public void Dispose() {
       blink.Dispose();
       Flash(false);
-      if(lastCount>0) Overlay(lastWindow,0,false);
       tray.Visible=false;
       if(tray.ContextMenuStrip!=null)tray.ContextMenuStrip.Dispose();
       tray.Dispose();

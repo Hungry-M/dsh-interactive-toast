@@ -527,3 +527,33 @@ test('review-only banners offer system close and open, never issue decisions', (
     }
   }
 })
+
+test('pending requests use normal banner duration and stay in history without a countdown', () => {
+  for (const pending of [
+    q,
+    approval,
+    { ...approval, direct: false },
+    { kind: 'plan-review', key: 'plan' },
+  ]) {
+    const { sync, packets } = rig({ countdown: 10 })
+    sync([{ id, pending }])
+    const packet = packets.find((p) => p.op === 'show')
+    assert.doesNotMatch(packet.xml, /duration="long"|scenario="reminder"/)
+    assert.equal(packet.countdown, 0)
+    sync([{ id, pending }])
+    assert.equal(packets.filter((p) => p.op === 'show').length, 1)
+    sync([{ id }])
+    assert.ok(packets.some((p) => p.op === 'dismiss' && p.token === packet.token))
+  }
+})
+test('tray counts are independent of the host badge preference', () => {
+  for (const tray of [true, false])
+    for (const badge of [true, false]) {
+      const { sync, packets } = rig({ tray, badge })
+      sync([{ id, unread: true, pending: q }])
+      const shell = packets.find((p) => p.op === 'state')
+      assert.equal(shell.tray, tray)
+      assert.equal(shell.count, tray ? 1 : 0)
+      assert.equal(shell.total, 1)
+    }
+})

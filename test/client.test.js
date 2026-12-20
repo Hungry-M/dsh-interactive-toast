@@ -6,7 +6,7 @@ import { randomUUID } from 'node:crypto'
 import { setTimeout as pause } from 'node:timers/promises'
 import { settings } from '../lib/content.js'
 
-function client(pending, conflict = false) {
+function client(pending, conflict = false, app = {}, config = {}) {
   let plugin, wake, snapshot, dictionaries, change
   let lang = 'zh'
   const disposers = []
@@ -22,6 +22,7 @@ function client(pending, conflict = false) {
   const win = { __ModuleLoader__: loader, addEventListener() {}, removeEventListener() {} }
   const browser = {
     window: win,
+    navigator: { platform: 'Win32', ...app },
     document: { ...win, visibilityState: 'hidden', hasFocus: () => false },
     crypto: { randomUUID },
     setTimeout,
@@ -97,7 +98,7 @@ function client(pending, conflict = false) {
               wake = (msg) => end({ ok: true, value: msg })
             })
           if (cmd === 'sync') snapshot = payload
-          return { ok: true, value: { config: settings(), status: 'ok' } }
+          return { ok: true, value: { config: settings(config), status: 'ok' } }
         },
       },
     },
@@ -292,4 +293,98 @@ test('approval scope, answerability and length limit are checked again at activa
     clients.slice(1).map((c) => c.actions),
     [['abc'], ['abc'], ['abc'], ['abc']],
   )
+})
+
+test('DSH owns its taskbar badge with the tray off and clears it on answer or teardown', async (t) => {
+  const calls = []
+  const pending = { kind: 'question', questions: [{ id: 'q', question: 'test' }] }
+  const view = client(
+    pending,
+    false,
+    {
+      async setAppBadge(n) {
+        calls.push(n)
+      },
+      async clearAppBadge() {
+        calls.push(0)
+      },
+    },
+    { tray: false },
+  )
+  t.after(view.stop)
+  await pause(165)
+  assert.deepEqual(calls, [1])
+  view.locale('en')
+  await pause(165)
+  assert.deepEqual(calls, [1])
+  view.replace(null)
+  view.locale('zh')
+  await pause(165)
+  assert.deepEqual(calls, [1, 0])
+  view.replace(pending)
+  view.locale('en')
+  await pause(165)
+  view.stop()
+  assert.deepEqual(calls, [1, 0, 1, 0])
+})
+test('badge respects mute and opt-out and never clears an unowned icon', async () => {
+  const calls = []
+  const runs = [{ badge: false }, { muted: ['abc'] }].map((config) =>
+    client(
+      { kind: 'question' },
+      false,
+      {
+        async setAppBadge(n) {
+          calls.push(n)
+        },
+        async clearAppBadge() {
+          calls.push(0)
+        },
+      },
+      config,
+    ),
+  )
+  try {
+    await pause(165)
+  } finally {
+    for (const view of runs) view.stop()
+  }
+  assert.deepEqual(calls, [])
+})
+test('badge writes settle in order even if DSH unloads during a write', async () => {
+  let resolve
+  const calls = []
+  const view = client({ kind: 'question' }, false, {
+    setAppBadge(n) {
+      calls.push(n)
+      return new Promise((r) => {
+        resolve = r
+      })
+    },
+    async clearAppBadge() {
+      calls.push(0)
+    },
+  })
+  await pause(175)
+  view.stop()
+  assert.deepEqual(calls, [1])
+  resolve()
+  await pause(10)
+  assert.deepEqual(calls, [1, 0])
+})
+test('a rejected badge does not interrupt chat synchronization or notifications', async (t) => {
+  let calls = 0
+  const view = client({ kind: 'question' }, false, {
+    async setAppBadge() {
+      calls++
+      throw Error('not supported')
+    },
+    async clearAppBadge() {},
+  })
+  t.after(view.stop)
+  await pause(165)
+  view.locale('en')
+  await pause(165)
+  assert.equal(view.snapshot().lang, 'en')
+  assert.ok(calls >= 1)
 })
