@@ -557,6 +557,30 @@ test('tray counts are independent of the host badge preference', () => {
       assert.equal(shell.total, 1)
     }
 })
+test('native HD desktop never asks the helper to track or draw', () => {
+  const { core, sync, packets } = rig()
+  for (const sharp of [true, false, true]) {
+    core.cfg.sharpBadge = sharp
+    sync([{ id, unread: true }], { taskbarApi: true })
+    assert.equal(core.badge.client('primary').native, true)
+  }
+  assert.ok(packets.some((p) => p.op === 'state'))
+  for (const p of packets.filter((p) => p.op === 'state')) {
+    assert.equal(p.sharpCount, 0)
+    assert.equal(p.probeOnly, false)
+    assert.equal(p.count, 0)
+  }
+})
+test('desktop takeover waits for the helper to hide the floating layer', () => {
+  const { core, sync, packets } = rig()
+  sync([{ id, unread: true }])
+  sync([{ id, unread: true }], { taskbarApi: true })
+  const state = packets.filter((p) => p.op === 'state').at(-1)
+  assert.equal(state.stopBadge, true)
+  assert.equal(core.badge.client('primary').native, false)
+  core.activate({ type: 'badge', ticket: state.badgeTicket, ready: false })
+  assert.equal(core.badge.client('primary').native, true)
+})
 test('high-DPI rendering is primary, with no tray and no native underlay by default', () => {
   const { core, sync, packets } = rig()
   const rows = [

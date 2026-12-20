@@ -32,6 +32,10 @@ namespace InteractiveToast {
     [DllImport("user32.dll")] static extern bool SetWindowPos(IntPtr hwnd,IntPtr after,int x,int y,int width,int height,int flags);
     [DllImport("user32.dll")] static extern IntPtr SetThreadDpiAwarenessContext(IntPtr context);
     [DllImport("user32.dll")] static extern uint GetDpiForWindow(IntPtr hwnd);
+    [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr hwnd,out uint pid);
+    [DllImport("user32.dll")] static extern bool GetGUIThreadInfo(uint tid,ref ThreadInfo info);
+    [StructLayout(LayoutKind.Sequential)]
+    struct ThreadInfo { public int size,flags; public IntPtr active,focus,capture,menu,move,caret; public Bounds rect; }
     [DllImport("gdi32.dll")] static extern IntPtr CreateCompatibleDC(IntPtr dc);
     [DllImport("gdi32.dll")] static extern bool DeleteDC(IntPtr dc);
     [DllImport("gdi32.dll")] static extern IntPtr SelectObject(IntPtr dc,IntPtr obj);
@@ -54,6 +58,10 @@ namespace InteractiveToast {
     IntPtr foreground;
     int generation;
     bool parked, searching;
+    IntPtr observedShell,observedList;
+    long nextListCheck;
+    Point? press;
+    bool dragging, yielding;
     Hit covered;
     Point? onBar;
     Rectangle position;
@@ -174,6 +182,58 @@ namespace InteractiveToast {
     internal static bool Retrying(long now,long since) {
       return since>=0 && now-since<360;
     }
+    // The classic task list spans multiple rows when the page control is
+    // visible. Its off-page buttons may still report normal MSAA states.
+    internal static bool Paged(Rectangle list,Rectangle bar) {
+      return list.Width>0 && bar.Height>0 && list.Height>bar.Height+2;
+    }
+    static IntPtr TaskList(IntPtr shell) {
+      var rebar=FindWindowEx(shell,IntPtr.Zero,"ReBarWindow32",null);
+      if(rebar==IntPtr.Zero)return IntPtr.Zero;
+      var host=FindWindowEx(rebar,IntPtr.Zero,"MSTaskSwWClass",null);
+      return FindWindowEx(host==IntPtr.Zero?rebar:host,IntPtr.Zero,"MSTaskListWClass",null);
+    }
+    // Only compare movement while Explorer owns capture. An ordinary click
+    // does not change the renderer. Keep the latch until capture ends.
+    internal static bool Drag(bool captured,Point p,int threshold,ref Point? first,ref bool active) {
+      if(!captured) {first=null;active=false;return false;}
+      if(!first.HasValue)first=p;
+      if(Math.Abs(p.X-first.Value.X)>=threshold || Math.Abs(p.Y-first.Value.Y)>=threshold)active=true;
+      return active;
+    }
+    bool ShellOwnsPlacement(IntPtr shell,Rectangle bar,long now) {
+      if(observedShell!=shell || now>=nextListCheck) {
+        observedShell=shell;
+        observedList=TaskList(shell);
+        nextListCheck=now+1000;
+      }
+      Bounds b;
+      if(observedList==IntPtr.Zero || !GetWindowRect(observedList,out b)) {
+        press=null;dragging=false;
+        return false;
+      }
+      if(Paged(Rectangle.FromLTRB(b.left,b.top,b.right,b.bottom),bar))return true;
+      Point p;
+      if(!GetPhysicalCursorPos(out p) || (!press.HasValue && !bar.Contains(p)))return false;
+      uint pid;
+      uint tid=GetWindowThreadProcessId(observedList,out pid);
+      var info=new ThreadInfo{size=Marshal.SizeOf(typeof(ThreadInfo))};
+      bool captured=tid!=0 && GetGUIThreadInfo(tid,ref info) && info.capture==observedList;
+      return Drag(captured,p,Math.Max(4,bar.Height/12),ref press,ref dragging);
+    }
+    void YieldToShell(long now) {
+      if(!yielding) {
+        Hide();
+        Forget();
+        yielding=true;
+      }
+      readySince=0;
+      firstAttempt=now;
+      if(!probeOnly) {
+        timer.Stop();
+        Report(false);
+      }
+    }
 #if TASKBAR_UIA
     [DllImport("oleacc.dll")]
     static extern int AccessibleObjectFromWindow(IntPtr h,uint objectId,ref Guid iid,
@@ -227,12 +287,7 @@ namespace InteractiveToast {
     AutomationElement last;
     IntPtr lastShell;
     Rectangle Locate(IntPtr shell) {
-      var rebar=FindWindowEx(shell,IntPtr.Zero,"ReBarWindow32",null);
-      var list=rebar==IntPtr.Zero?IntPtr.Zero:FindWindowEx(rebar,IntPtr.Zero,"MSTaskListWClass",null);
-      if(list==IntPtr.Zero && rebar!=IntPtr.Zero) {
-        var host=FindWindowEx(rebar,IntPtr.Zero,"MSTaskSwWClass",null);
-        if(host!=IntPtr.Zero)list=FindWindowEx(host,IntPtr.Zero,"MSTaskListWClass",null);
-      }
+      var list=TaskList(shell);
       if(list!=IntPtr.Zero) {
         try {
           var rect=ClassicButton(list);
@@ -335,6 +390,10 @@ namespace InteractiveToast {
         if(!OnScreen(bar,new Rectangle(0,0,GetSystemMetrics(0),GetSystemMetrics(1)))) {
           Park(now,null);return;
         }
+        if(ShellOwnsPlacement(shell,bar,now)) {
+          YieldToShell(now);return;
+        }
+        yielding=false;
         if(covered!=null && covered.shell==shell && covered.bar==bar &&
            !Exposed(shell,covered.area)) {
           // A menu may stay over the old slot while the button moves.
@@ -426,6 +485,16 @@ namespace InteractiveToast {
       var bar=new Rectangle(0,900,1800,80);
       var button=new Rectangle(300,900,98,80);
       Point? previous=null;
+      Point? down=null;bool drag=false;
+      if(!Paged(new Rectangle(200,900,1500,162),bar) ||
+         !Paged(new Rectangle(200,818,1500,162),bar) ||
+         Paged(new Rectangle(200,900,1500,80),bar) ||
+         Drag(true,new Point(150,930),6,ref down,ref drag) ||
+         Drag(true,new Point(151,930),6,ref down,ref drag) ||
+         !Drag(true,new Point(196,930),6,ref down,ref drag) ||
+         !Drag(true,new Point(150,930),6,ref down,ref drag) ||
+         Drag(false,new Point(197,930),6,ref down,ref drag) || down.HasValue)
+        throw new InvalidOperationException("Unexpected page or drag handoff");
       if(!VisibleButton(button,43,0x100000) || VisibleButton(Rectangle.Empty,43,0) ||
          VisibleButton(button,43,0x8000) || VisibleButton(button,43,0x10000) ||
          VisibleButton(button,9,0) || Retrying(5,-1) || !Retrying(359,0) || Retrying(360,0) ||

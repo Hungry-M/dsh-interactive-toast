@@ -19,7 +19,12 @@ function client(pending, conflict = false, app = {}, config = {}, route = () => 
       plugin = spec.factory(() => ({ createElement: () => null }))
     },
   }
-  const win = { __ModuleLoader__: loader, addEventListener() {}, removeEventListener() {} }
+  const win = {
+    __ModuleLoader__: loader,
+    dshDesktop: app.desktop,
+    addEventListener() {},
+    removeEventListener() {},
+  }
   const browser = {
     window: win,
     navigator: { platform: 'Win32', ...app },
@@ -295,6 +300,54 @@ test('approval scope, answerability and length limit are checked again at activa
   )
 })
 
+test('desktop bridge receives the count, same-count resolution changes and teardown', async (t) => {
+  const calls = []
+  const cfg = { sharpBadge: true }
+  const api = {
+    async setTaskbarCount(n, hd) {
+      calls.push([n, hd])
+      return n ? (hd ? 32 : 16) : 0
+    },
+  }
+  const view = client({ kind: 'question' }, false, { desktop: api }, cfg)
+  t.after(view.stop)
+  await pause(175)
+  assert.equal(view.snapshot().taskbarApi, true)
+  cfg.sharpBadge = false
+  view.locale('en')
+  await pause(175)
+  cfg.sharpBadge = true
+  view.locale('zh')
+  await pause(175)
+  view.stop()
+  assert.deepEqual(calls, [
+    [1, true],
+    [1, false],
+    [1, true],
+    [0, false],
+  ])
+})
+test('failed desktop bridge uses the stock API for both count and clear', async (t) => {
+  const calls = []
+  const view = client({ kind: 'question' }, false, {
+    desktop: {
+      async setTaskbarCount() {
+        throw new Error('unavailable')
+      },
+    },
+    async setAppBadge(n) {
+      calls.push(n)
+    },
+    async clearAppBadge() {
+      calls.push(0)
+    },
+  })
+  t.after(view.stop)
+  await pause(175)
+  view.stop()
+  await pause(15)
+  assert.deepEqual(calls, [1, 0])
+})
 test('DSH owns its native fallback with the tray off and clears it on answer or teardown', async (t) => {
   const calls = []
   const pending = { kind: 'question', questions: [{ id: 'q', question: 'test' }] }

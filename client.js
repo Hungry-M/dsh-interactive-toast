@@ -266,8 +266,8 @@ window.__ModuleLoader__.load({
       ],
       sharpBadge: ['高清角标', 'High-DPI badge'],
       sharpBadgeNote: [
-        '按屏幕缩放比例独立绘制数字。无法定位或绘制时自动改用系统角标',
-        'Draw the number at display resolution. Fall back to the native badge when placement or drawing fails.',
+        '支持时由桌面端直接绘制高清数字。其他版本使用独立高清层，失败时回退到普通角标',
+        'Use native high-DPI numbers when supported. Other desktop versions use a separate layer with standard badges as a fallback.',
       ],
       waiting: ['只在待操作时', 'Needs input'],
       all: ['所有横幅', 'All banners'],
@@ -395,44 +395,58 @@ window.__ModuleLoader__.load({
         if (!res.ok) throw Error(res.error?.message || 'dit:disconnected')
         return res.value
       }
-      // Only DSH can set its own native fallback. Never put it under the HD layer.
+      // A desktop with the Windows count bridge owns its badge at both resolutions.
+      const desktopCount = window.dshDesktop?.setTaskbarCount
+      const taskbarApi = typeof desktopCount === 'function'
       function countChats(rows, config) {
         return rows.filter((r) => (r.pending || r.unread) && !config?.muted.includes(r.id)).length
       }
       let applied = 0,
         wanted = 0,
+        appliedSharp = false,
+        wantedSharp = false,
         clearRequest = 0,
         cleared = 0,
         writing = false
       function confirmClear() {
-        if (
-          writing ||
-          applied ||
-          wanted ||
-          !clearRequest ||
-          cleared === clearRequest ||
-          abort.signal.aborted
-        )
+        if (writing || applied || wanted || !clearRequest || cleared === clearRequest || abort.signal.aborted)
           return
         cleared = clearRequest
         void Promise.resolve().then(() => sync())
       }
-      async function badge(value) {
+      function upToDate() {
+        return wanted === applied && (!wanted || wantedSharp === appliedSharp)
+      }
+      async function writeBadge(next, sharp) {
+        if (taskbarApi) {
+          try {
+            const result = await desktopCount(next, sharp)
+            if (Number.isInteger(result) && (next ? result > 0 : result === 0)) return
+          } catch {
+            // Older desktop builds and failed IPC can still use the Web Badging API.
+          }
+        }
+        if (
+          typeof navigator === 'undefined' ||
+          typeof navigator.setAppBadge !== 'function' ||
+          typeof navigator.clearAppBadge !== 'function'
+        )
+          throw Error('dit:overlayError')
+        if (next) await navigator.setAppBadge(next)
+        else await navigator.clearAppBadge()
+      }
+      async function badge(value, sharp = false) {
         wanted = abort.signal.aborted ? 0 : value
-        if (writing || wanted === applied) return confirmClear()
+        wantedSharp = !!(taskbarApi && wanted && sharp)
+        if (writing || upToDate()) return confirmClear()
         writing = true
         try {
-          while (wanted !== applied) {
+          while (!upToDate()) {
             const next = wanted
-            if (
-              typeof navigator === 'undefined' ||
-              typeof navigator.setAppBadge !== 'function' ||
-              typeof navigator.clearAppBadge !== 'function'
-            )
-              throw Error('dit:overlayError')
-            if (next) await navigator.setAppBadge(next)
-            else await navigator.clearAppBadge()
+            const hd = wantedSharp
+            await writeBadge(next, hd)
             applied = next
+            appliedSharp = hd
           }
           if (!abort.signal.aborted && state.badgeError) update({ badgeError: false })
         } catch {
@@ -444,7 +458,10 @@ window.__ModuleLoader__.load({
       }
       function syncBadge({ config, badge: route }) {
         clearRequest = route?.clear || 0
-        void badge(config?.badge && route?.native === true ? countChats(state.rows, config) : 0)
+        void badge(
+          config?.badge && route?.native === true ? countChats(state.rows, config) : 0,
+          config?.sharpBadge,
+        )
       }
       let syncing = false,
         queued = false,
@@ -506,6 +523,7 @@ window.__ModuleLoader__.load({
             focused,
             rows: report,
             lang: currentLanguage(ctx),
+            taskbarApi,
             nativeBusy: Boolean(applied || wanted || writing),
             cleared,
           })
