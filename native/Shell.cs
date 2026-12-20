@@ -21,6 +21,7 @@ namespace InteractiveToast {
     readonly int parent;
     readonly int sessionId;
     readonly NotifyIcon tray=new NotifyIcon();
+    readonly BadgeLayer badge=new BadgeLayer();
     readonly Timer blink=new Timer { Interval=650 };
     Icon icon, latest;
     int lastCount=-1;
@@ -125,6 +126,7 @@ namespace InteractiveToast {
       return value.Substring(0,keep)+"…";
     }
     public void State(Packet packet) {
+      badge.UpdateCount(packet.sharpCount);
       bool languageChanged=current==null || current.lang!=packet.lang;
       current=packet;
       if(packet.stopFlash) Flash(false);
@@ -148,6 +150,7 @@ namespace InteractiveToast {
       if(!blink.Enabled){bright=true;tray.Icon=icon;}
     }
     public void Dispose() {
+      badge.Dispose();
       blink.Dispose();
       Flash(false);
       tray.Visible=false;

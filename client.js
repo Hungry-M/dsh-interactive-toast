@@ -264,6 +264,11 @@ window.__ModuleLoader__.load({
         '在 DSH 主图标右下角显示未读和待处理会话总数，无需开启托盘',
         'Show the number of unread or pending chats on the DSH icon, even when the tray is off',
       ],
+      sharpBadge: ['高清角标', 'High-DPI badge'],
+      sharpBadgeNote: [
+        '在高缩放屏幕上用可穿透的高清数字覆盖原角标。无法确认位置时保留系统角标',
+        'Sharpen the existing badge with a click-through layer. Keep the native badge if its position is uncertain.',
+      ],
       waiting: ['只在待操作时', 'Needs input'],
       all: ['所有横幅', 'All banners'],
       tray: ['显示独立托盘图标', 'Show a tray icon'],
@@ -414,6 +419,8 @@ window.__ModuleLoader__.load({
             if (next) await navigator.setAppBadge(next)
             else await navigator.clearAppBadge()
             applied = next
+            // Confirm the native write before the helper attempts to sharpen its pixels.
+            if (next && state.config?.sharpBadge) void sync()
           }
           if (!abort.signal.aborted && state.badgeError) update({ badgeError: false })
         } catch {
@@ -428,6 +435,7 @@ window.__ModuleLoader__.load({
       let syncing = false,
         queued = false,
         timer,
+        lastSync = 0,
         changes = 0
       function schedule() {
         if (abort.signal.aborted || timer) return
@@ -442,6 +450,7 @@ window.__ModuleLoader__.load({
           return
         }
         if (abort.signal.aborted) return
+        lastSync = Date.now()
         syncing = true
         try {
           const list = ctx.sessions.list.getSnapshot(),
@@ -478,7 +487,13 @@ window.__ModuleLoader__.load({
           )
           update({ rows: report, active })
           const rev = changes
-          const prefs = await rpc('sync', { active, focused, rows: report, lang: currentLanguage(ctx) })
+          const prefs = await rpc('sync', {
+            active,
+            focused,
+            rows: report,
+            lang: currentLanguage(ctx),
+            appliedBadge: applied,
+          })
           if (rev === changes && !abort.signal.aborted) {
             update(prefs)
             syncBadge(prefs.config)
@@ -515,7 +530,16 @@ window.__ModuleLoader__.load({
         while (!abort.signal.aborted) {
           try {
             const msg = await rpc('listen')
-            if (!msg) continue
+            if (!msg) {
+              // The server completes this request even when Chromium throttles
+              // the page's background timers. Keep the native count in sync.
+              if (Date.now() - lastSync >= 9000) {
+                clearTimeout(timer)
+                timer = null
+                void sync()
+              }
+              continue
+            }
             if (msg.action === 'center') update({ opened: true })
             else {
               update({ opened: false })
@@ -1035,6 +1059,7 @@ window.__ModuleLoader__.load({
                 : h('small', null, t('unbound')),
             ),
             check('badge', t('badge'), t(c.badge && badgeError ? 'overlayError' : 'badgeNote')),
+            c.badge && check('sharpBadge', t('sharpBadge'), t('sharpBadgeNote')),
             line(
               t('flash'),
               null,

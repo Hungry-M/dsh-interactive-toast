@@ -557,3 +557,32 @@ test('tray counts are independent of the host badge preference', () => {
       assert.equal(shell.total, 1)
     }
 })
+test('HD follows a confirmed native count and stops on mismatch, mute, clear or opt-out', () => {
+  for (const tray of [true, false]) {
+    const { sync, packets, core } = rig({ tray })
+    const rows = [
+      { id, unread: true, pending: q },
+      { id: 'B', unread: true },
+    ]
+    const value = () => packets.filter((p) => p.op === 'state').at(-1).sharpCount
+    sync(rows)
+    assert.equal(value(), 0)
+    sync(rows, { appliedBadge: 2 })
+    assert.equal(value(), 2)
+    core.cfg.muted = ['B']
+    core.shell()
+    assert.equal(value(), 0)
+    sync(rows, { appliedBadge: 1 })
+    assert.equal(value(), 1)
+    core.cfg.sharpBadge = false
+    core.shell()
+    assert.equal(value(), 0)
+    core.cfg.sharpBadge = true
+    core.cfg.badge = false
+    core.shell()
+    assert.equal(value(), 0)
+    core.cfg.badge = true
+    sync([], { appliedBadge: 1 })
+    assert.equal(value(), 0)
+  }
+})

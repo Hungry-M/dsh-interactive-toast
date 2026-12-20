@@ -314,6 +314,7 @@ test('DSH owns its taskbar badge with the tray off and clears it on answer or te
   t.after(view.stop)
   await pause(165)
   assert.deepEqual(calls, [1])
+  assert.equal(view.snapshot().appliedBadge, 1)
   view.locale('en')
   await pause(165)
   assert.deepEqual(calls, [1])
@@ -387,4 +388,5 @@ test('a rejected badge does not interrupt chat synchronization or notifications'
   await pause(165)
   assert.equal(view.snapshot().lang, 'en')
   assert.ok(calls >= 1)
+  assert.equal(view.snapshot().appliedBadge, 0)
 })

@@ -19,7 +19,7 @@ namespace InteractiveToast {
   public class Packet {
     public string op,token,xml,wave,sound,lang;
     public bool flash,tray,blink,stopFlash;
-    public int count,waiting,total,countdown;
+    public int count,waiting,total,countdown,sharpCount;
     public Row[] items=new Row[0];
   }
   static class Bridge {
@@ -155,6 +155,7 @@ namespace InteractiveToast {
     }
     // This path creates in-memory WinRT objects without displaying anything or registering an identity.
     static int Probe() {
+      BadgeLayer.Probe();
       // Exercise first registration without touching system settings in CI.
       if(!CanNotify(()=>NotificationSetting.Enabled) ||
          CanNotify(()=>NotificationSetting.DisabledForApplication) ||

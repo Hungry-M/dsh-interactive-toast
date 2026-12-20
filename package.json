@@ -1,6 +1,6 @@
 {
   "name": "dsh-interactive-toast",
-  "version": "0.3.5",
+  "version": "0.3.6",
   "description": "Interactive Windows notifications for DeepSeek Harness, with inline replies, question reminders and approval actions",
   "author": "Hungry-M",
   "license": "MIT",
@@ -37,6 +37,7 @@
     "lib/coordinator.js",
     "lib/windows.js",
     "native/Activation.cs",
+    "native/Badge.cs",
     "native/Bridge.cs",
     "native/Shell.cs",
     "scripts/native-check.js",
