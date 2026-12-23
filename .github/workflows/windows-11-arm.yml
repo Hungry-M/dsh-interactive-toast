@@ -1,0 +1,65 @@
+name: Windows 11 ARM64 offline checks
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    name: Packaged plugin on Windows 11 ARM64
+    runs-on: windows-11-arm
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '24'
+          architecture: arm64
+          package-manager-cache: false
+      - name: Verify Windows client, architecture and desktop prerequisites
+        shell: pwsh
+        run: |
+          $os = Get-CimInstance Win32_OperatingSystem
+          $arch = [Runtime.InteropServices.RuntimeInformation]::OSArchitecture
+          $nodeArch = node -p process.arch
+          Write-Host "$($os.Caption) $($os.Version), OS $arch, Node $nodeArch"
+          if ($os.ProductType -ne 1 -or [int]$os.BuildNumber -lt 22000 -or $arch -ne 'Arm64' -or $nodeArch -ne 'arm64') {
+            throw 'Expected Windows 11 client with ARM64 Windows and ARM64 Node'
+          }
+          $required = @(
+            'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
+            'System32\WinMetadata\Windows.UI.winmd'
+            'System32\WinMetadata\Windows.Data.winmd'
+            'System32\WinMetadata\Windows.Foundation.winmd'
+          )
+          foreach ($file in $required) {
+            if (-not (Test-Path -LiteralPath (Join-Path $env:SystemRoot $file) -PathType Leaf)) {
+              throw "Required for offline notification tests: $file"
+            }
+          }
+      - name: Check the distribution archive and test its contents
+        shell: pwsh
+        run: |
+          $dir = Join-Path $env:RUNNER_TEMP 'packed-plugin'
+          New-Item -ItemType Directory -Path $dir | Out-Null
+          $manifest = Join-Path $dir 'pack.json'
+          npm.cmd pack --ignore-scripts --json --pack-destination $dir > $manifest
+          if ($LASTEXITCODE -ne 0) { throw 'npm pack failed' }
+          node scripts/check-pack.mjs $manifest
+          if ($LASTEXITCODE -ne 0) { throw 'Unexpected package contents' }
+          $pkg = (Get-Content -Raw -LiteralPath $manifest | ConvertFrom-Json)[0]
+          tar.exe -xzf (Join-Path $dir $pkg.filename) -C $dir
+          if ($LASTEXITCODE -ne 0) { throw 'Archive extraction failed' }
+          Set-Location -LiteralPath (Join-Path $dir 'package')
+          npm.cmd test
+          if ($LASTEXITCODE -ne 0) { throw 'Packaged tests failed' }
+      - name: Compile and run the shipped x64 helper under emulation
+        shell: pwsh
+        run: |
+          Set-Location -LiteralPath (Join-Path $env:RUNNER_TEMP 'packed-plugin\package')
+          npm.cmd run test:windows
+          if ($LASTEXITCODE -ne 0) { throw 'WinRT and PCM probe failed' }
+          'Offline tests passed on Windows 11 ARM64. The helper targets x64. Banners, user interaction, audio playback and taskbar placement require a desktop test.' >> $env:GITHUB_STEP_SUMMARY
