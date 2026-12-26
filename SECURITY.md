@@ -1,10 +1,10 @@
 # 安全报告
 
-目前维护最新的 0.x 预览版。若发现跨会话发送、越权批准、敏感内容泄露或本机辅助程序异常，请在修复前限制报告的可见范围。
+目前维护最新的正式版。若发现跨会话发送、越权批准、敏感内容泄露或本机辅助程序异常，请在修复前限制报告的可见范围。
 
 ## 私密渠道
 
-在仓库的 **Security → Advisories** 页面选择 **Report a vulnerability**，可用时通过 [GitHub 私密报告](https://github.com/Hungry-M/dsh-interactive-toast/security/advisories/new) 提交。私有测试期间如未显示该入口，请沿用收到测试邀请的私密渠道联系维护者 Hungry-M。不要把漏洞、密钥或真实消息贴进普通 Issue。
+在仓库的 **Security → Advisories** 页面选择 **Report a vulnerability**，可用时通过 [GitHub 私密报告](https://github.com/Hungry-M/dsh-interactive-toast/security/advisories/new) 提交。如未显示该入口，可在普通 Issue 中仅请维护者开启私密报告渠道。不要把漏洞、密钥或真实消息贴进普通 Issue。
 
 请提供版本、Windows 版本、DSH 版本、触发步骤和预期行为。用虚构会话和脱敏的操作内容说明问题。若包含凭据，请先撤销凭据，再提供已脱敏的说明。
 
